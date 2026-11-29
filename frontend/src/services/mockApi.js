@@ -8,6 +8,7 @@ import {
   products,
   vouchers,
 } from '../data/mockData.js'
+import { randomUuid } from '../utils/randomUuid'
 
 export {
   brands,
@@ -193,7 +194,7 @@ export const mockApi = {
     const body = JSON.stringify({ items })
     const storageKey = 'qhs-cart-merge'
     const saved = localStorage.getItem(storageKey)?.split('|', 2)
-    const key = saved?.[1] === body ? saved[0] : crypto.randomUUID()
+    const key = saved?.[1] === body ? saved[0] : randomUuid()
     localStorage.setItem(storageKey, `${key}|${body}`)
     const result = await fetchJson('/cart/merge', {
       method: 'POST',
