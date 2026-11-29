@@ -33,6 +33,37 @@
   cursor: grabbing;
 }
 
+.mobile-boot-showcase .boot-showcase {
+  display: grid;
+  height: 100dvh;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.mobile-boot-showcase .boot-orbit-stage {
+  height: auto;
+}
+
+.mobile-boot-showcase .boot-orbit-item {
+  width: min(27vw, 40dvh, 180px);
+}
+
+.mobile-boot-showcase .boot-showcase-footer {
+  min-height: 112px;
+}
+
+@media (max-width: 365px) {
+  .mobile-boot-showcase .boot-showcase-footer {
+    min-height: 130px;
+    display: grid;
+    gap: 4px;
+  }
+
+  .mobile-boot-showcase .boot-showcase-actions {
+    display: flex;
+    justify-content: space-between;
+  }
+}
+
 .boot-orbit-track {
   position: absolute;
   width: 87%;

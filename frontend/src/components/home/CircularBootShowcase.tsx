@@ -90,7 +90,11 @@ function OrbitBoot({
   )
 }
 
-export function CircularBootShowcase() {
+export function CircularBootShowcase({
+  onOpenProduct,
+}: {
+  onOpenProduct?: (slug: string) => void
+} = {}) {
   const navigate = useNavigate()
   const reduced = useReducedMotion()
   const root = useRef<HTMLDivElement>(null)
@@ -121,6 +125,11 @@ export function CircularBootShowcase() {
   const count = products?.length ?? 0
   const active = count ? wrap(step, count) : 0
   const selected = products?.[active]
+
+  function openProduct(slug: string) {
+    if (onOpenProduct) onOpenProduct(slug)
+    else navigate(`/products/${slug}`)
+  }
 
   useEffect(() => {
     let live = true
@@ -278,7 +287,7 @@ export function CircularBootShowcase() {
             select={() => {
               if (performance.now() < suppressClick.current) return
               const delta = index - active
-              if (!delta) navigate(`/products/${product.slug}`)
+              if (!delta) openProduct(product.slug)
               else
                 snap(
                   step +
@@ -308,6 +317,14 @@ export function CircularBootShowcase() {
             <Link
               className="boot-product-link"
               to={`/products/${selected.slug}`}
+              onClick={
+                onOpenProduct
+                  ? (event) => {
+                      event.preventDefault()
+                      openProduct(selected.slug)
+                    }
+                  : undefined
+              }
             >
               Xem sản phẩm <ArrowUpRight size={16} aria-hidden="true" />
             </Link>

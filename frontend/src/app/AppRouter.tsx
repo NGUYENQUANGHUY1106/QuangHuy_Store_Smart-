@@ -1,5 +1,5 @@
 import { AdminManagePage } from '../pages/AdminManagePage'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import {
   BrowserRouter,
   Navigate,
@@ -71,6 +71,10 @@ import {
 } from '../pages/AdminPages'
 import { adminRoutes, customerRoutes, systemRoutes } from '../routes/appRoutes'
 
+const MobileBootShowcase = lazy(
+  () => import('../components/home/MobileBootShowcase'),
+)
+
 function CategoryRoute() {
   const { slug } = useParams()
   return <CatalogPage categorySlug={slug} />
@@ -96,6 +100,14 @@ export function AppRouter() {
     <BrowserRouter>
       <MobileRouteReporter />
       <Routes>
+        <Route
+          path="/mobile/boot-showcase"
+          element={
+            <Suspense fallback={<p role="status">Đang tải vòng giày…</p>}>
+              <MobileBootShowcase />
+            </Suspense>
+          }
+        />
         <Route element={<CustomerLayout />}>
           {customerRoutes
             .filter(
