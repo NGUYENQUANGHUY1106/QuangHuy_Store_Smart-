@@ -120,7 +120,7 @@ def run() -> None:
             other.get_by_role("button", name="Gửi", exact=True).click()
             expect(other.get_by_text("Different thread", exact=True)).to_be_visible()
             other.goto(f"{origin}/admin/messages")
-            other.wait_for_url("**/admin/login")
+            expect(other).to_have_url(f"{origin}/")
 
             shop.goto(f"{origin}/admin/login")
             login(shop, accounts[1])

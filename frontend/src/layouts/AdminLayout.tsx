@@ -31,13 +31,20 @@ const adminNavigation = [
 
 export function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const { user, logout } = useAuth()
+  const { user, restoring, logout } = useAuth()
   const chat = useProductChat(
-    user?.role === 'ADMIN' ? user.id : undefined,
+    !restoring && user?.role === 'ADMIN' ? user.id : undefined,
     true,
   )
   const unread = chat.snapshot.inbox.reduce((sum, row) => sum + row.unread, 0)
-  if (user?.role !== 'ADMIN') return <Navigate to="/admin/login" replace />
+  if (restoring)
+    return (
+      <p role="status" className="admin-page">
+        Đang xác thực phiên quản trị…
+      </p>
+    )
+  if (!user) return <Navigate to="/admin/login" replace />
+  if (user.role !== 'ADMIN') return <Navigate to="/" replace />
   return (
     <div className="admin-layout">
       <aside className={`admin-sidebar ${menuOpen ? 'open' : ''}`}>
@@ -55,7 +62,13 @@ export function AdminLayout() {
         </div>
         <nav aria-label="Admin navigation">
           {adminNavigation.map(({ label, href, icon: Icon }) => (
-            <NavLink key={href} to={href} end={href === '/admin'}>
+            <NavLink
+              key={href}
+              to={href}
+              end={href === '/admin'}
+              aria-label={label}
+              onClick={() => setMenuOpen(false)}
+            >
               <Icon size={18} />
               <span>{label}</span>
               {href === '/admin/messages' && unread > 0 && (
@@ -69,7 +82,12 @@ export function AdminLayout() {
             </NavLink>
           ))}
         </nav>
-        <NavLink className="admin-logout" to="/admin/login" onClick={logout}>
+        <NavLink
+          className="admin-logout"
+          to="/admin/login"
+          onClick={logout}
+          aria-label="Đăng xuất"
+        >
           <LogOut size={18} />
           <span>Đăng xuất</span>
         </NavLink>

@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Button } from '../components/Button'
+import { isMobileShell, mobileAccountReturn } from '../utils/mobileShell'
 
 export function LoginPage() {
   const { login } = useAuth()
@@ -18,7 +19,8 @@ export function LoginPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (pending.current) return
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const normalizedEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Email không hợp lệ.')
       return
     }
@@ -30,14 +32,22 @@ export function LoginPage() {
     setLoading(true)
     setError('')
     try {
-      if (await login(email, password)) {
+      const user = await login(normalizedEmail, password)
+      if (user) {
+        if (user.role === 'ADMIN') {
+          navigate('/admin', { replace: true })
+          return
+        }
         const returnTo = location.state?.returnTo
         navigate(
           typeof returnTo === 'string' &&
             (returnTo.startsWith('/checkout?') ||
-              /^\/products\/[a-z0-9_-]+#(?:reviews|chat)$/i.test(returnTo))
+              /^\/products\/[a-z0-9_-]+#(?:reviews|chat)$/i.test(returnTo) ||
+              (isMobileShell() &&
+                (returnTo === '/checkout' ||
+                  mobileAccountReturn.test(returnTo))))
             ? returnTo
-            : '/account',
+            : '/',
           {
             replace: true,
             state: location.state?.chatAttachment
@@ -111,6 +121,9 @@ export function LoginPage() {
           <p className="auth-switch">
             Chưa có tài khoản? <Link to="/register">Đăng ký ngay</Link>
           </p>
+          <Link className="auth-link" to="/admin/login">
+            Đăng nhập với quyền Admin
+          </Link>
         </form>
       </section>
     </div>

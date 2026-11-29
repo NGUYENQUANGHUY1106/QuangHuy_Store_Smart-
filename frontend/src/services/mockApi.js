@@ -405,26 +405,26 @@ export const mockApi = {
     })
   },
   async logout() {
+    const headers = authHeaders({ 'Content-Type': 'application/json' })
     const refresh =
       typeof sessionStorage !== 'undefined'
         ? sessionStorage.getItem('qhs-refresh-token')
         : null
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('qhs-access-token')
+      sessionStorage.removeItem('qhs-refresh-token')
+      sessionStorage.removeItem('qhs-user')
+    }
     try {
       if (refresh) {
         await fetchJson('/auth/logout', {
           method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          headers,
           body: JSON.stringify({ refresh }),
         })
       }
     } catch {
       // Ignored
-    } finally {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('qhs-access-token')
-        sessionStorage.removeItem('qhs-refresh-token')
-        sessionStorage.removeItem('qhs-user')
-      }
     }
   },
   async getMe() {

@@ -1,7 +1,6 @@
 import { AdminProductAssets, type ProductAssets } from './AdminProductAssets'
 import { AdminColorFields } from './AdminColorFields'
 import { packColorGroups } from './adminColorForm'
-import { useAuth } from '../context/AuthContext'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
@@ -560,77 +559,6 @@ export function AdminGenericPage({
           ))}
         </div>
       </section>
-    </div>
-  )
-}
-
-export function AdminLoginPage() {
-  const navigate = useNavigate()
-  const { login } = useAuth()
-  const [submitting, setSubmitting] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!email || password.length < 6) {
-      setError('Vui lòng nhập email và mật khẩu tối thiểu 6 ký tự.')
-      return
-    }
-    if (submitting) return
-    setSubmitting(true)
-    setError('')
-    try {
-      if (
-        (await login(email, password)) &&
-        (await mockApi.getMe()).role === 'ADMIN'
-      ) {
-        navigate('/admin', { replace: true })
-      } else {
-        setError(
-          'Tài khoản không có quyền quản trị hoặc thông tin đăng nhập chưa đúng.',
-        )
-      }
-    } catch {
-      setError('Không thể xác thực quyền quản trị.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-  return (
-    <div className="admin-login-page">
-      <form className="admin-login-card" onSubmit={submit}>
-        <div className="brand admin-brand">
-          <span>QUANGHUY</span>
-          <strong>SPORT</strong>
-        </div>
-        <p className="admin-eyebrow">Cổng quản trị</p>
-        <h1>Đăng nhập</h1>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <label>
-          Email
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        </label>
-        <label>
-          Mật khẩu
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={submitting}>
-          Đăng nhập
-        </Button>
-      </form>
     </div>
   )
 }

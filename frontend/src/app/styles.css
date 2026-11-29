@@ -3781,13 +3781,26 @@ input:focus-visible {
   .admin-layout .admin-sidebar {
     position: fixed;
     left: 0;
-    width: 240px;
+    width: min(272px, 85vw);
+    overflow-y: auto;
+    visibility: hidden;
     transform: translateX(-100%);
     transition: transform 180ms ease;
   }
 
   .admin-layout .admin-sidebar.open {
+    visibility: visible;
     transform: translateX(0);
+  }
+
+  .admin-layout .admin-sidebar nav a,
+  .admin-layout .admin-logout {
+    justify-content: flex-start;
+  }
+
+  .admin-layout .admin-sidebar nav a span,
+  .admin-layout .admin-logout span {
+    display: inline;
   }
 
   .admin-sidebar-close,
@@ -3829,8 +3842,7 @@ input:focus-visible {
     padding: 0 16px;
   }
 
-  .admin-profile div,
-  .admin-topbar .admin-store-link {
+  .admin-profile div {
     display: none;
   }
 
@@ -4361,4 +4373,28 @@ input:focus-visible {
 
 .admin-asset-upload .hero-actions {
   grid-column: 1 / -1;
+}
+
+/* The Expo shell already provides navigation and the screen title. */
+.mobile-shell .auth-page {
+  display: block;
+  min-height: auto;
+}
+
+.mobile-shell .auth-visual {
+  display: none;
+}
+
+.mobile-shell .auth-form-panel {
+  min-height: auto;
+  padding: 24px 16px;
+}
+
+.mobile-shell .auth-form {
+  width: min(100%, 420px);
+  margin-inline: auto;
+}
+
+.mobile-shell .account-header {
+  flex-wrap: wrap;
 }

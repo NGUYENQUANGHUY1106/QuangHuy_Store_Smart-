@@ -1,14 +1,23 @@
 import { Outlet } from 'react-router-dom'
 import { Footer } from '../components/Footer'
 import { Header } from '../components/Header'
+import { CustomerProductChat } from '../components/CustomerProductChat'
 import type { ReactNode } from 'react'
+import { isMobileShell } from '../utils/mobileShell'
 
 export function CustomerLayout({ children }: { children?: ReactNode }) {
+  const embedded = isMobileShell()
   return (
-    <div className="customer-layout">
-      <Header />
-      <main className="customer-main">{children ?? <Outlet />}</main>
-      <Footer />
-    </div>
+    <CustomerProductChat>
+      <div
+        className={
+          embedded ? 'customer-layout mobile-shell' : 'customer-layout'
+        }
+      >
+        {!embedded && <Header />}
+        <main className="customer-main">{children ?? <Outlet />}</main>
+        {!embedded && <Footer />}
+      </div>
+    </CustomerProductChat>
   )
 }

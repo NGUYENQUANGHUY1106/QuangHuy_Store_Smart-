@@ -1,7 +1,10 @@
 """Run with pytest --liveserver=127.0.0.1:8000 and Vite on port 5173."""
 
+import asyncio
 import re
+import sys
 from decimal import Decimal
+from os import environ
 
 import pytest
 from django.db import connection
@@ -19,14 +22,16 @@ from apps.catalog.models import (
 from apps.identity.models import User
 from apps.orders.models import Order
 
-BASE = "http://127.0.0.1:5173"
+BASE = environ.get("QHS_E2E_WEB_ORIGIN", "http://127.0.0.1:5173")
 PASSWORD = "OnlyForIsolatedTest2026!"
 
 
 @pytest.mark.django_db(transaction=True)
 def test_customer_cod_and_admin_cancel(live_server):
     assert connection.vendor == "postgresql"
-    assert live_server.url == "http://127.0.0.1:8000"
+    assert live_server.url == environ.get(
+        "QHS_E2E_LIVE_ORIGIN", "http://127.0.0.1:8000"
+    )
     customer_email = "smoke-customer@example.test"
     admin_email = "smoke-admin@example.test"
     User.objects.create_user(
@@ -62,6 +67,9 @@ def test_customer_cod_and_admin_cancel(live_server):
         sort_order=1,
     )
 
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
         customer = browser.new_page(viewport={"width": 390, "height": 844})
@@ -77,10 +85,16 @@ def test_customer_cod_and_admin_cancel(live_server):
         expect(customer.get_by_text("Đã thêm 1 sản phẩm vào giỏ hàng.")).to_be_visible()
 
         customer.goto(f"{BASE}/login")
+        expect(customer.get_by_text("Đăng xuất", exact=True)).to_have_count(0)
         customer.get_by_role("textbox", name="Email").fill(customer_email)
         customer.locator('input[type="password"]').fill(PASSWORD)
         customer.get_by_role("button", name="Đăng nhập").press("Enter")
-        expect(customer).to_have_url(re.compile("/account$"))
+        expect(customer).to_have_url(f"{BASE}/")
+        customer.goto(f"{BASE}/admin/users")
+        expect(customer).to_have_url(f"{BASE}/")
+        expect(
+            customer.get_by_role("navigation", name="Admin navigation")
+        ).to_have_count(0)
         customer.goto(f"{BASE}/cart")
         expect(customer.get_by_role("heading", name="E2E Product")).to_be_visible()
         customer.get_by_role("button", name="Tiến hành thanh toán").click()
@@ -136,17 +150,26 @@ def test_customer_cod_and_admin_cancel(live_server):
         second.get_by_role("button", name="Xóa", exact=True).click()
         expect(second).to_have_count(0)
 
-        staff = browser.new_page()
-        staff.goto(f"{BASE}/admin/login")
+        staff = browser.new_page(viewport={"width": 390, "height": 844})
+        staff.goto(f"{BASE}/admin")
+        expect(staff).to_have_url(f"{BASE}/admin/login")
+        expect(staff.get_by_role("heading", name="Đăng nhập quản trị")).to_be_visible()
+        expect(staff.locator(".site-header")).to_have_count(0)
         staff.get_by_label("Email").fill(admin_email)
         staff.get_by_label("Mật khẩu").fill(PASSWORD)
         staff.get_by_role("button", name="Đăng nhập").press("Enter")
         expect(staff).to_have_url(re.compile("/admin$"))
+        expect(staff.get_by_role("heading", name="Tổng quan cửa hàng")).to_be_visible()
         expect(
-            staff.get_by_role("heading", name="Giá trị hàng đã giao sau giảm")
+            staff.get_by_text("Giá trị hàng đã giao sau giảm", exact=True)
         ).to_be_visible()
-        expect(staff.get_by_text("Chưa theo dõi", exact=True)).to_be_visible()
-        staff.get_by_role("link", name="Đơn hàng").click()
+        expect(
+            staff.get_by_text("COD đã thu · Chưa theo dõi", exact=True)
+        ).to_be_visible()
+        staff.get_by_role("button", name="Mở menu quản trị").click()
+        expect(staff.get_by_role("link", name="Đơn hàng", exact=True)).to_be_visible()
+        staff.set_viewport_size({"width": 1280, "height": 900})
+        staff.get_by_role("link", name="Đơn hàng", exact=True).click()
         row = staff.get_by_role("row").filter(has_text=order_number)
         row.get_by_role("combobox").select_option("cancelled")
         staff.get_by_role("button", name="Xác nhận hủy và hoàn tồn").press("Enter")
@@ -177,6 +200,7 @@ def test_customer_cod_and_admin_cancel(live_server):
         ).to_be_visible()
 
         staff.goto(f"{BASE}/admin/users")
+        staff.get_by_role("button", name="Thêm người dùng").click()
         email = staff.get_by_label("Email", exact=True)
         email.focus()
         email.fill("keyboard-user@example.test")
@@ -184,7 +208,7 @@ def test_customer_cod_and_admin_cancel(live_server):
         password = staff.get_by_label("Mật khẩu", exact=True)
         expect(password).to_be_focused()
         password.fill(PASSWORD)
-        save = staff.get_by_role("button", name="Lưu", exact=True)
+        save = staff.get_by_role("button", name="Lưu người dùng", exact=True)
         save.focus()
         save.press("Enter")
         expect(
@@ -193,19 +217,20 @@ def test_customer_cod_and_admin_cancel(live_server):
         staff.get_by_role("button", name="Sửa keyboard-user@example.test").press(
             "Enter"
         )
-        staff.get_by_label("Hoạt động", exact=True).press("Space")
+        staff.get_by_label("Cho phép đăng nhập", exact=True).press("Space")
         save.press("Enter")
         expect(
             staff.get_by_role("listitem").filter(has_text="keyboard-user@example.test")
-        ).to_contain_text("Đã ngừng")
+        ).to_contain_text("Đã tắt")
 
         staff.goto(f"{BASE}/admin/vouchers")
+        staff.get_by_role("button", name="Thêm voucher").click()
         staff.get_by_label("Mã voucher").fill("KEYBOARD10")
         staff.get_by_label("Tên voucher").fill("Keyboard voucher")
         staff.get_by_label("Giá trị giảm").fill("10000")
-        staff.get_by_label("Bắt đầu (Asia/Saigon)").fill("2026-11-23T00:00")
-        staff.get_by_label("Kết thúc (Asia/Saigon)").fill("2026-12-01T00:00")
-        staff.get_by_role("button", name="Lưu", exact=True).press("Enter")
+        staff.get_by_label("Bắt đầu", exact=True).fill("2026-11-23T00:00")
+        staff.get_by_label("Kết thúc", exact=True).fill("2026-12-01T00:00")
+        staff.get_by_role("button", name="Lưu voucher", exact=True).press("Enter")
         expect(staff.get_by_role("button", name="Sửa KEYBOARD10")).to_be_visible()
         browser.close()
 

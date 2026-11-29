@@ -7,6 +7,7 @@ import { Breadcrumb } from '../components/Breadcrumb'
 import { Button } from '../components/Button'
 import { mockApi } from '../services/mockApi'
 import type { Product } from '../components/ProductCard'
+import { isMobileShell } from '../utils/mobileShell'
 
 export function CheckoutPage() {
   const { items, clearCart, busy, error: cartError, getItemDetails } = useCart()
@@ -206,7 +207,11 @@ export function CheckoutPage() {
         <Link
           to="/login"
           state={
-            direct ? { returnTo: `/checkout${location.search}` } : undefined
+            direct
+              ? { returnTo: `/checkout${location.search}` }
+              : isMobileShell()
+                ? { returnTo: '/checkout' }
+                : undefined
           }
         >
           Đăng nhập

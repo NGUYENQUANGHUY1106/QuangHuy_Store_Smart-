@@ -5,6 +5,7 @@ import { CartPage } from './CartPage'
 import { AuthProvider } from '../context/AuthContext'
 import { CartProvider } from '../context/CartContext'
 import { mockApi } from '../services/mockApi'
+import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
 
 describe('Cart UI', () => {
   beforeEach(() => {
@@ -84,10 +85,7 @@ describe('Cart UI', () => {
     expect(voucherInput).toHaveValue('')
   })
   it('keeps server items visible on update and delete errors and permits retry', async () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({ id: 'user-1', addresses: [] }),
-    )
+    mockAuthenticatedCustomer({ id: 'user-1', addresses: [] })
     const line = {
       id: 'line-1',
       variant_id: 'variant-1',

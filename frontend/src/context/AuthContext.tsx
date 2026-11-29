@@ -3,10 +3,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { mockApi } from '../services/mockApi'
+import { reportMobileSession } from '../utils/mobileShell'
 
 export type UserAddress = {
   id: string
@@ -32,7 +34,8 @@ export type UserProfile = {
 
 type AuthContextValue = {
   user: UserProfile | null
-  login: (email: string, password: string) => Promise<boolean>
+  restoring: boolean
+  login: (email: string, password: string) => Promise<UserProfile | null>
   register: (
     email: string,
     password: string,
@@ -58,10 +61,14 @@ function profileNames(profile: { display_name?: string; full_name?: string }) {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [restoring, setRestoring] = useState(() =>
+    Boolean(sessionStorage.getItem('qhs-access-token')),
+  )
+  const authRevision = useRef(0)
   const [user, setUser] = useState<UserProfile | null>(() => {
     try {
       const saved = sessionStorage.getItem('qhs-user')
-      if (!saved) return null
+      if (!saved || !sessionStorage.getItem('qhs-access-token')) return null
       const profile: UserProfile = JSON.parse(saved)
       return {
         ...profile,
@@ -78,7 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (user) sessionStorage.setItem('qhs-user', JSON.stringify(user))
     else sessionStorage.removeItem('qhs-user')
-  }, [user])
+    if (!restoring) reportMobileSession(user)
+  }, [user, restoring])
 
   useEffect(() => {
     for (const key of ['qhs-access-token', 'qhs-refresh-token', 'qhs-user']) {
@@ -110,11 +118,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? sessionStorage.getItem('qhs-access-token')
         : null
     if (token) {
+      let active = true
+      const revision = authRevision.current
       mockApi
         .getMe()
         .then(async (me) => {
           if (me && me.id) {
             const addrs = await loadAddresses()
+            if (!active || revision !== authRevision.current) return
             setUser((current) => ({
               id: me.id,
               ...profileNames(me),
@@ -123,24 +134,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               phone: me.phone || '',
               birthday: me.birthday || '',
               gender: me.gender || '',
-              role: me.role || 'CUSTOMER',
+              role: me.role,
               capabilities: me.capabilities || [],
               addresses: addrs ?? current?.addresses ?? [],
             }))
           }
         })
-        .catch(() => {})
+        .catch(() => {
+          if (active && revision === authRevision.current) {
+            sessionStorage.removeItem('qhs-access-token')
+            sessionStorage.removeItem('qhs-refresh-token')
+            setUser(null)
+          }
+        })
+        .finally(() => {
+          if (active && revision === authRevision.current) setRestoring(false)
+        })
+      return () => {
+        active = false
+      }
     }
   }, [])
 
   const login = async (email: string, password: string) => {
     try {
       const result = await mockApi.login(email, password)
-      if (!result?.access) return false
+      if (
+        !result?.access ||
+        (result.user?.role !== 'ADMIN' && result.user?.role !== 'CUSTOMER')
+      )
+        return null
+      const revision = ++authRevision.current
       sessionStorage.setItem('qhs-access-token', result.access)
       sessionStorage.setItem('qhs-refresh-token', result.refresh)
       const addrs = await loadAddresses()
-      setUser({
+      if (revision !== authRevision.current) return null
+      const profile: UserProfile = {
         id: result.user.id,
         ...profileNames(result.user),
         avatarUrl: result.user.avatar_url,
@@ -148,13 +177,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         phone: result.user.phone || '',
         birthday: result.user.birthday || '',
         gender: result.user.gender || '',
-        role: result.user.role || 'CUSTOMER',
+        role: result.user.role,
         capabilities: result.user.capabilities || [],
         addresses: addrs || [],
-      })
-      return true
+      }
+      setUser(profile)
+      setRestoring(false)
+      return profile
     } catch {
-      return false
+      return null
     }
   }
 
@@ -169,6 +200,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     sessionStorage.setItem('qhs-access-token', result.access)
     sessionStorage.setItem('qhs-refresh-token', result.refresh)
+    authRevision.current += 1
+    setRestoring(false)
     setUser({
       id: result.user.id,
       ...profileNames(result.user),
@@ -184,8 +217,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = () => {
+    authRevision.current += 1
     mockApi.logout()
     setUser(null)
+    setRestoring(false)
   }
 
   const updateProfile = async (profile: Partial<UserProfile>) => {
@@ -235,6 +270,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      restoring,
       login,
       register,
       logout,
@@ -244,7 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser((current) => (current ? { ...current, addresses } : current)),
       refreshAddresses,
     }),
-    [user],
+    [user, restoring],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

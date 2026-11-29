@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../context/AuthContext'
 import { mockApi } from '../services/mockApi'
+import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
 import { ProductReviews } from './ProductReviews'
 
 const existingReview = {
@@ -38,10 +39,7 @@ function renderReviews() {
 describe('Product reviews', () => {
   beforeEach(() => {
     sessionStorage.clear()
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({ id: 'buyer', addresses: [] }),
-    )
+    mockAuthenticatedCustomer({ id: 'buyer', addresses: [] })
   })
 
   afterEach(() => {
