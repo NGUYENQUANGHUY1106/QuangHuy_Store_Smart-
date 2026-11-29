@@ -4,7 +4,7 @@ React + TypeScript + Tailwind CSS, Django REST Framework và PostgreSQL 18. Work
 
 ## Yêu cầu và cấu trúc
 
-Python 3.13, Node.js 22.12+ (khuyến nghị Node 22 LTS bản mới), PostgreSQL 18. Các phiên bản dependency đã cài được pin trong `backend/requirements.txt` và `frontend/package-lock.json`.
+Python 3.13, Node.js 22.13+ (khuyến nghị Node 22 LTS bản mới), PostgreSQL 18. Các phiên bản dependency được pin trong `backend/requirements.txt`, `frontend/package-lock.json` và `mobile/package-lock.json`.
 
 ```text
 backend/config/          settings, URLs, ASGI/WSGI, database health check
@@ -12,16 +12,19 @@ backend/apps/identity/  custom User tối thiểu và migration đầu tiên
 backend/tests/          health/config tests
 frontend/src/app/       foundation shell và styles Tailwind
 frontend/src/test/      Vitest setup
+mobile/                 Expo Router, catalog React Native, checkout và Admin dùng WebView
 docs/03_Design/         architecture, database, API, security, AI design
 docs/evidence/          lệnh và kết quả kiểm chứng thực tế
 ```
 
-## Backend — PowerShell, từ thư mục gốc
+## Cài lần đầu trên PowerShell
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r backend/requirements.txt
 Copy-Item backend/.env.example backend/.env
+npm.cmd ci --prefix frontend
+npm.cmd ci --prefix mobile
 # Sinh khóa CHỈ cho development local, không copy sang production:
 .venv/Scripts/python.exe -c "from pathlib import Path; import secrets; p=Path('backend/.env'); s=p.read_text(); p.write_text(s.replace('DJANGO_SECRET_KEY=\n', 'DJANGO_SECRET_KEY='+secrets.token_urlsafe(64)+'\n'))"
 ```
@@ -34,12 +37,23 @@ Shell environment được ưu tiên hơn `.env`. Thiếu biến bắt buộc s�
 cd backend
 ../.venv/Scripts/python.exe manage.py check
 ../.venv/Scripts/python.exe manage.py migrate --noinput
-../.venv/Scripts/python.exe manage.py runserver 127.0.0.1:8000
+cd ..
 ```
+
+## Chạy Web và Mobile
+
+Giữ dịch vụ PostgreSQL đang chạy. Từ thư mục gốc, mở hai terminal:
+
+- Terminal 1 chạy `npm run dev:backend` để bật một tiến trình Django/ASGI phục vụ REST và WebSocket.
+- Terminal 2 chạy `npm run dev:all` để build và phục vụ Web bằng Vite, đồng thời bật Metro/Expo Go.
+
+PowerShell có thể dùng `npm.cmd` thay cho `npm`. Mở địa chỉ Web in trong terminal hoặc `http://localhost:5173`. Điện thoại và máy tính dùng cùng Wi-Fi. Quét QR trong Expo Go (Android) hoặc Camera (iOS). Với Android Emulator, nhấn `a` trong terminal Expo khi emulator đang mở. Admin sử dụng `/admin/login` và cổng `/admin`; trang Customer có liên kết **Đăng nhập với quyền Admin**. Web và Mobile dùng chung tài khoản Django, với phiên JWT riêng trên mỗi trình duyệt hoặc thiết bị.
+
+Script tự chọn IPv4 và cấu hình CORS, origin chat, URL API của Web và Mobile. Nếu chọn sai adapter, copy [.env.example](.env.example) thành `.env` ở thư mục gốc và điền `QHS_LAN_HOST` theo `ipconfig`. Có thể đặt cổng hoặc URL API riêng bằng các biến trong file mẫu. Các cổng mặc định là Django `8000`, Vite `5173` và Metro `8081`. Khi chỉnh mã Web dùng trong WebView, khởi động lại `dev:all` để build lại. Mobile hỗ trợ Fast Refresh. Các địa chỉ HTTP qua LAN dành cho máy phát triển.
 
 Mở `http://127.0.0.1:8000/health`: kết nối PostgreSQL + SELECT 1 thành công trả HTTP 200 `{"status":"ok"}`; DB lỗi trả 503 `{"status":"unavailable"}`, không lộ lỗi kết nối. Endpoint không chứng nhận migration đầy đủ, không kiểm tra GPU và không thể thay test nghiệp vụ. Health chỉ cho GET/HEAD/OPTIONS.
 
-## Frontend — terminal khác
+## Chạy riêng Web trong chế độ HMR
 
 ```powershell
 cd frontend

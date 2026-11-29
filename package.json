@@ -1,0 +1,11 @@
+{
+  "name": "quang-huy-store-smart",
+  "private": true,
+  "scripts": {
+    "dev:backend": "node scripts/dev.mjs backend",
+    "dev:all": "node scripts/dev.mjs all"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
