@@ -71,6 +71,16 @@ def test_product_filter_and_detail(
     assert suggestions.status_code == 200
     assert [entry["slug"] for entry in suggestions.json()["products"]] == [product.slug]
 
+    first_character = client.get("/search/suggestions", {"q": " M "})
+    assert first_character.status_code == 200
+    [suggestion] = first_character.json()["products"]
+    assert suggestion["slug"] == product.slug
+    assert "thumbnail" in suggestion
+    assert client.get("/search/suggestions", {"q": " "}).json() == {
+        "products": [],
+        "categories": [],
+    }
+
 
 @pytest.mark.django_db
 def test_hidden_product_is_not_public(

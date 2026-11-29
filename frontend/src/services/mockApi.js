@@ -496,8 +496,10 @@ export const mockApi = {
     }
     return { categories, brands: brandPage.results }
   },
-  async getSearchSuggestions(query) {
-    return fetchJson(`/search/suggestions?q=${encodeURIComponent(query)}`)
+  async getSearchSuggestions(query, signal) {
+    return fetchJson(`/search/suggestions?q=${encodeURIComponent(query)}`, {
+      signal,
+    })
   },
   /** @param {Record<string, string | number | string[] | undefined>} params */
   async getCatalogProducts(params = {}, includeDetails = true) {

@@ -195,7 +195,7 @@ class ProductDetailView(RetrieveAPIView[Product]):
 class SearchSuggestionsView(ProductListView):
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         query = request.query_params.get("q", "").strip()
-        if len(query) < 2:
+        if not query:
             return Response({"products": [], "categories": []})
         if len(query) > 100:
             raise ValidationError({"q": "Giới hạn 100 ký tự."})

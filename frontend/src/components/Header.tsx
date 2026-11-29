@@ -6,13 +6,20 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Button } from './Button'
 import { ProfileAvatar } from './ReviewDetails'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
-import { mockApi } from '../services/mockApi'
+import { mockApi, productImageUrl } from '../services/mockApi'
+
+type SuggestedProduct = {
+  id: string
+  slug: string
+  name: string
+  thumbnail: string | null
+}
 
 const navigation = [
   { label: 'Trang chủ', href: '/' },
@@ -29,30 +36,44 @@ export function Header() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const searchToggle = useRef<HTMLButtonElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
   const [suggestions, setSuggestions] = useState<{
     query: string
-    products: { id: string; slug: string; name: string }[]
+    products: SuggestedProduct[] | null
   }>()
+  const searchTerm = query.trim()
+  const matchingSuggestions =
+    suggestions?.query === searchTerm ? suggestions : undefined
   const navigate = useNavigate()
   useEffect(() => {
-    if (!searchOpen || query.trim().length < 2) return
-    let active = true
+    if (searchOpen) searchInput.current?.focus()
+  }, [searchOpen])
+
+  useEffect(() => {
+    if (!searchOpen || !searchTerm) return
+    const controller = new AbortController()
     const timer = window.setTimeout(() => {
       mockApi
-        .getSearchSuggestions(query.trim())
+        .getSearchSuggestions(searchTerm, controller.signal)
         .then((data) => {
-          if (active && Array.isArray(data?.products))
-            setSuggestions({ query, products: data.products })
+          if (!controller.signal.aborted) {
+            setSuggestions({
+              query: searchTerm,
+              products: Array.isArray(data?.products) ? data.products : null,
+            })
+          }
         })
         .catch(() => {
-          if (active) setSuggestions(undefined)
+          if (!controller.signal.aborted)
+            setSuggestions({ query: searchTerm, products: null })
         })
     }, 200)
     return () => {
-      active = false
       window.clearTimeout(timer)
+      controller.abort()
     }
-  }, [query, searchOpen])
+  }, [searchTerm, searchOpen])
 
   return (
     <header className="site-header">
@@ -75,10 +96,16 @@ export function Header() {
 
         <div className="header-actions">
           <button
+            ref={searchToggle}
             className="icon-button"
             type="button"
             aria-label="Tìm kiếm"
-            onClick={() => setSearchOpen((value) => !value)}
+            aria-expanded={searchOpen}
+            aria-controls={searchOpen ? 'header-search-panel' : undefined}
+            onClick={() => {
+              setAccountMenuOpen(false)
+              setSearchOpen((value) => !value)
+            }}
           >
             <Search size={21} />
           </button>
@@ -142,46 +169,81 @@ export function Header() {
       </div>
 
       {searchOpen && (
-        <form
-          className="header-search"
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault()
-            navigate(`/search?q=${encodeURIComponent(query.trim())}`)
-            setSearchOpen(false)
+        <div
+          className="header-search-panel"
+          id="header-search-panel"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              setSearchOpen(false)
+              searchToggle.current?.focus()
+            }
           }}
         >
-          <Search size={20} />
-          <input
-            name="q"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            maxLength={100}
-            type="search"
-            placeholder="Tìm giày, áo, phụ kiện..."
-            aria-label="Tìm kiếm sản phẩm"
-          />
-          <Button size="sm" type="submit">
-            Tìm
-          </Button>
-        </form>
-      )}
-      {searchOpen &&
-        suggestions?.query === query &&
-        suggestions.products.length > 0 && (
-          <ul className="header-search" aria-label="Gợi ý sản phẩm">
-            {suggestions.products.map((product) => (
-              <li key={product.id}>
-                <Link
-                  to={`/products/${product.slug}`}
-                  onClick={() => setSearchOpen(false)}
-                >
-                  {product.name}
-                </Link>
-              </li>
+          <form
+            className="header-search"
+            role="search"
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault()
+              navigate(`/search?q=${encodeURIComponent(searchTerm)}`)
+              setSearchOpen(false)
+            }}
+          >
+            <Search size={20} aria-hidden="true" />
+            <input
+              ref={searchInput}
+              name="q"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              maxLength={100}
+              type="search"
+              autoComplete="off"
+              placeholder="Tìm giày, áo, phụ kiện..."
+              aria-label="Tìm kiếm sản phẩm"
+            />
+            <Button size="sm" type="submit">
+              Tìm
+            </Button>
+          </form>
+          {searchTerm &&
+            (matchingSuggestions?.products?.length ? (
+              <ul className="header-search-results" aria-label="Gợi ý sản phẩm">
+                {matchingSuggestions.products.map((product) => (
+                  <li key={product.id}>
+                    <Link
+                      to={`/products/${product.slug}`}
+                      onClick={() => setSearchOpen(false)}
+                    >
+                      <img
+                        src={productImageUrl(product.thumbnail)}
+                        width={48}
+                        height={48}
+                        alt=""
+                        decoding="async"
+                        onError={(event) => {
+                          const image = event.currentTarget
+                          const fallback = productImageUrl(null)
+                          if (image.getAttribute('src') !== fallback)
+                            image.src = fallback
+                        }}
+                      />
+                      <span>{product.name}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="header-search-status" role="status">
+                {!matchingSuggestions
+                  ? 'Đang tìm sản phẩm…'
+                  : matchingSuggestions.products === null
+                    ? 'Không tải được gợi ý. Bạn vẫn có thể bấm Tìm.'
+                    : 'Không tìm thấy sản phẩm phù hợp.'}
+              </p>
             ))}
-          </ul>
-        )}
+        </div>
+      )}
 
       {drawerOpen && (
         <div

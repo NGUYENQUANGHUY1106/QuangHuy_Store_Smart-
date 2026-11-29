@@ -66,7 +66,7 @@ JWT, bcrypt, CUSTOMER/ADMIN theo DEC-004. Dùng route MVP ở trên. Đổi mậ
 | GET /brands | G | page `{id,name,slug}` active |
 | GET /products | G; `q,category,brand,size,color,min_price,max_price,in_stock,sort,page,page_size` | page ProductSummary (20 mục mặc định, tối đa 40 mục mỗi trang) |
 | GET /products/{slug} | G | ProductDetail; 404 draft/archived |
-| GET /search/suggestions | G; `q` sau trim: dưới 2 trả hai mảng rỗng; trên 100 trả 400 | `{products: ProductSummary[], categories: Category[]}`; tối đa 5 mỗi nhóm |
+| GET /search/suggestions | G; `q` sau trim: rỗng trả hai mảng rỗng; từ ký tự đầu có gợi ý nếu khớp; trên 100 trả 400 | `{products: ProductSummary[], categories: Category[]}`; tối đa 5 mỗi nhóm |
 
 ProductSummary `{id,name,slug,thumbnail,category,brand,from_price,currency,in_stock}`. Có thể lặp `category` để lấy sản phẩm từ bất kỳ danh mục đã chọn, ví dụ `?category=giay-bong-da&category=phu-kien&page_size=12`. Giá trị là slug hoặc tên chính xác. Client gửi cả slug danh mục con nếu cần. ProductDetail thêm description, images `{id,url,alt_text,variant_id,sort_order}` và variants `{id,sku,size,color,unit_price,currency,stock_qty,is_active,revision}`. Chỉ public active variants; size/color/in_stock phải match **cùng variant**, không kết hợp size từ một SKU và stock từ SKU khác. Price range trên variant đủ điều kiện, không phải giá parent hardcode. Sort allowlist `price,-price,newest,name,-name`; rating/review filter chỉ bổ sung khi FR-REV được bật và contract revision duyệt. Size chart nếu DEC-014 duyệt là nội dung có nguồn gắn product/brand, không dự đoán fit từ ảnh AI.
 
