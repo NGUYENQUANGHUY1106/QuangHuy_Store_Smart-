@@ -155,6 +155,7 @@ function mapCatalogProduct(summary, detail) {
       id: entry.id,
       url: mediaUrl(entry.url),
       alt: entry.alt_text,
+      variantId: entry.variant_id,
       color: detail?.variants?.find(
         (variant) => variant.id === entry.variant_id,
       )?.color,

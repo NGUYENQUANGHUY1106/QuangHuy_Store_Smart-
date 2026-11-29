@@ -25,7 +25,13 @@ export type Product = {
   rating: number
   reviewCount: number
   image: string
-  images?: { id: string; url: string; alt: string; color?: string }[]
+  images?: {
+    id: string
+    url: string
+    alt: string
+    color?: string
+    variantId?: string | null
+  }[]
   badge: string
   variants: ProductVariant[]
 }
