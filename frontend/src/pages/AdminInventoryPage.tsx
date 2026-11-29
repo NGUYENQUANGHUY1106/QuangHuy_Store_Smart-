@@ -2,6 +2,7 @@
 import { Link } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { mockApi } from '../services/mockApi'
+import { randomUuid } from '../utils/randomUuid'
 
 type Balance = {
   variant_id: string
@@ -75,7 +76,7 @@ export function AdminInventoryPage({ history }: { history: boolean }) {
     }
     const serialized = JSON.stringify(payload)
     if (intent.current.payload !== serialized) {
-      intent.current = { payload: serialized, key: crypto.randomUUID() }
+      intent.current = { payload: serialized, key: randomUuid() }
     }
     setBusy(true)
     try {

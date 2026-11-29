@@ -7,6 +7,8 @@ import { Breadcrumb } from '../components/Breadcrumb'
 import { Button } from '../components/Button'
 import { mockApi } from '../services/mockApi'
 import type { Product } from '../components/ProductCard'
+import { isMobileShell } from '../utils/mobileShell'
+import { randomUuid } from '../utils/randomUuid'
 
 export function CheckoutPage() {
   const { items, clearCart, busy, error: cartError, getItemDetails } = useCart()
@@ -181,7 +183,7 @@ export function CheckoutPage() {
     try {
       const body = JSON.stringify(payload)
       if (intent.current.body !== body)
-        intent.current = { body, key: crypto.randomUUID() }
+        intent.current = { body, key: randomUuid() }
       const res = await mockApi.checkout(payload, intent.current.key)
       if (typeof res?.id === 'string' && typeof res.number === 'string') {
         if (!direct) clearCart()
@@ -206,7 +208,11 @@ export function CheckoutPage() {
         <Link
           to="/login"
           state={
-            direct ? { returnTo: `/checkout${location.search}` } : undefined
+            direct
+              ? { returnTo: `/checkout${location.search}` }
+              : isMobileShell()
+                ? { returnTo: '/checkout' }
+                : undefined
           }
         >
           Đăng nhập

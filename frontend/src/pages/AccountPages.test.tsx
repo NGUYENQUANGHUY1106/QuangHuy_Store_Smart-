@@ -6,6 +6,7 @@ import { AuthProvider } from '../context/AuthContext'
 import { CartProvider } from '../context/CartContext'
 import { Header } from '../components/Header'
 import { mockApi } from '../services/mockApi'
+import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
 
 describe('AccountPages UI', () => {
   beforeEach(() => {
@@ -30,16 +31,13 @@ describe('AccountPages UI', () => {
   })
 
   it('updates the name and avatar in both the account page and header', async () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'legacy-user',
-        name: 'legacy@example.com',
-        email: 'legacy@example.com',
-        phone: '',
-        addresses: [],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'legacy-user',
+      name: 'legacy@example.com',
+      email: 'legacy@example.com',
+      phone: '',
+      addresses: [],
+    })
     vi.spyOn(mockApi, 'getCart').mockResolvedValue({ items: [] })
     vi.spyOn(mockApi, 'updateAvatar').mockResolvedValue({
       avatar_url: '/media/profile-avatars/test',
@@ -63,7 +61,7 @@ describe('AccountPages UI', () => {
         </AuthProvider>
       </MemoryRouter>,
     )
-    const name = screen.getByRole('textbox', { name: 'Họ và tên' })
+    const name = await screen.findByRole('textbox', { name: 'Họ và tên' })
     expect(name).toHaveValue('')
     expect(container.querySelector('.account-name')).toHaveTextContent('legacy')
     expect(screen.queryByText('legacy@example.com')).not.toBeInTheDocument()
@@ -102,16 +100,13 @@ describe('AccountPages UI', () => {
   })
 
   it('renders addresses page and shows empty state', () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'user-1',
-        name: 'Huy',
-        email: 'huy@example.com',
-        phone: '0900000000',
-        addresses: [],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'user-1',
+      name: 'Huy',
+      email: 'huy@example.com',
+      phone: '0900000000',
+      addresses: [],
+    })
 
     render(
       <MemoryRouter>
@@ -145,16 +140,13 @@ describe('AccountPages UI', () => {
       },
     ])
 
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'user-1',
-        name: 'Huy',
-        email: 'huy@example.com',
-        phone: '0900000000',
-        addresses: [],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'user-1',
+      name: 'Huy',
+      email: 'huy@example.com',
+      phone: '0900000000',
+      addresses: [],
+    })
 
     render(
       <MemoryRouter>

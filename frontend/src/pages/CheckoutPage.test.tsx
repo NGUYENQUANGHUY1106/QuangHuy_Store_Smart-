@@ -7,6 +7,7 @@ import { CartProvider } from '../context/CartContext'
 import { AuthProvider } from '../context/AuthContext'
 import { OrderProvider } from '../context/OrderContext'
 import { mockApi } from '../services/mockApi'
+import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
 
 describe('Checkout UI', () => {
   beforeEach(() => {
@@ -35,16 +36,13 @@ describe('Checkout UI', () => {
   })
 
   it('successfully creates order via API and navigates to success page', async () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'test-user',
-        name: '',
-        email: '',
-        phone: '',
-        addresses: [],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'test-user',
+      name: '',
+      email: '',
+      phone: '',
+      addresses: [],
+    })
     vi.spyOn(mockApi, 'getCart').mockResolvedValue({
       items: [
         {
@@ -135,16 +133,13 @@ describe('Checkout UI', () => {
   })
 
   it('displays transparent error message when checkout fails', async () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'test-user',
-        name: '',
-        email: '',
-        phone: '',
-        addresses: [],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'test-user',
+      name: '',
+      email: '',
+      phone: '',
+      addresses: [],
+    })
     vi.spyOn(mockApi, 'getCart').mockResolvedValue({
       items: [
         {
@@ -216,24 +211,21 @@ describe('Checkout UI', () => {
   })
 
   it('quotes and submits only the selected variant for Mua ngay', async () => {
-    sessionStorage.setItem(
-      'qhs-user',
-      JSON.stringify({
-        id: 'buyer',
-        name: 'Buyer',
-        email: 'buyer@example.com',
-        phone: '0900000000',
-        addresses: [
-          {
-            id: 'address',
-            receiver: 'Buyer',
-            phone: '0900000000',
-            address: '123 Test',
-            isDefault: true,
-          },
-        ],
-      }),
-    )
+    mockAuthenticatedCustomer({
+      id: 'buyer',
+      name: 'Buyer',
+      email: 'buyer@example.com',
+      phone: '0900000000',
+      addresses: [
+        {
+          id: 'address',
+          receiver: 'Buyer',
+          phone: '0900000000',
+          address: '123 Test',
+          isDefault: true,
+        },
+      ],
+    })
     vi.spyOn(mockApi, 'getCatalogProduct').mockResolvedValue({
       id: 'product-1',
       slug: 'test-kit',

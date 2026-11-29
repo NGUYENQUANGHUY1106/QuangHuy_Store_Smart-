@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { LoginPage, RegisterPage } from './AuthPages'
+import { AdminLoginPage } from './AdminLoginPage'
+import { AdminLayout } from '../layouts/AdminLayout'
 import { AuthProvider } from '../context/AuthContext'
 import { mockApi } from '../services/mockApi'
 
@@ -10,6 +12,68 @@ describe('AuthPages UI', () => {
     vi.restoreAllMocks()
     localStorage.clear()
     sessionStorage.clear()
+  })
+
+  it('preserves the mobile destination and sends only display state after login', async () => {
+    const agent = vi
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue('iPhone QuangHuySportMobile')
+    const postMessage = vi.fn()
+    Object.defineProperty(window, 'ReactNativeWebView', {
+      configurable: true,
+      value: { postMessage },
+    })
+    const login = vi.spyOn(mockApi, 'login').mockResolvedValue({
+      access: 'test-access',
+      refresh: 'test-refresh',
+      user: {
+        id: 'user-1',
+        email: 'test@example.com',
+        display_name: 'Quang Huy',
+        role: 'CUSTOMER',
+      },
+    })
+    vi.spyOn(mockApi, 'getAddresses').mockResolvedValue([])
+
+    try {
+      render(
+        <MemoryRouter
+          initialEntries={[
+            { pathname: '/login', state: { returnTo: '/account/orders' } },
+          ]}
+        >
+          <AuthProvider>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route
+                path="/account/orders"
+                element={<h1>Đơn hàng của tôi</h1>}
+              />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      )
+      fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+        target: { value: 'test@example.com' },
+      })
+      fireEvent.change(screen.getByPlaceholderText('Ít nhất 6 ký tự'), {
+        target: { value: 'password123' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }))
+      expect(
+        await screen.findByRole('heading', { name: 'Đơn hàng của tôi' }),
+      ).toBeInTheDocument()
+      expect(login).toHaveBeenCalledWith('test@example.com', 'password123')
+      expect(postMessage).toHaveBeenLastCalledWith(
+        JSON.stringify({
+          type: 'qhs.session',
+          user: { name: 'Quang Huy', admin: false },
+        }),
+      )
+    } finally {
+      agent.mockRestore()
+      Reflect.deleteProperty(window, 'ReactNativeWebView')
+    }
   })
 
   it('renders login form and shows error for invalid email', async () => {
@@ -61,7 +125,7 @@ describe('AuthPages UI', () => {
     })
   })
 
-  it('sends one login request and uses the local account route', async () => {
+  it('sends one login request and returns customers to the homepage', async () => {
     let finish!: (response: unknown) => void
     const login = vi.spyOn(mockApi, 'login').mockImplementation(
       () =>
@@ -75,7 +139,7 @@ describe('AuthPages UI', () => {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/account" element={<h1>Tài khoản đã đăng nhập</h1>} />
+            <Route path="/" element={<h1>Trang chủ cửa hàng</h1>} />
           </Routes>
         </AuthProvider>
       </MemoryRouter>,
@@ -96,11 +160,81 @@ describe('AuthPages UI', () => {
     finish({
       access: 'test-access',
       refresh: 'test-refresh',
-      user: { id: 'user-1', email: 'test@example.com' },
+      user: { id: 'user-1', email: 'test@example.com', role: 'CUSTOMER' },
     })
     expect(
-      await screen.findByRole('heading', { name: 'Tài khoản đã đăng nhập' }),
+      await screen.findByRole('heading', { name: 'Trang chủ cửa hàng' }),
     ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['ADMIN', 'Bảng quản trị'],
+    ['CUSTOMER', 'Trang chủ cửa hàng'],
+  ])('routes the admin login by the Django role %s', async (role, page) => {
+    vi.spyOn(mockApi, 'login').mockResolvedValue({
+      access: 'test-access',
+      refresh: 'test-refresh',
+      user: { id: 'user-1', email: 'test@example.com', role },
+    })
+    vi.spyOn(mockApi, 'getAddresses').mockResolvedValue([])
+    const getMe = vi.spyOn(mockApi, 'getMe')
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/admin/login" element={<AdminLoginPage />} />
+            <Route path="/admin" element={<h1>Bảng quản trị</h1>} />
+            <Route path="/" element={<h1>Trang chủ cửa hàng</h1>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(
+      screen.getByRole('link', { name: 'Đăng nhập với quyền Admin' }),
+    )
+    expect(
+      screen.getByRole('heading', { name: 'Đăng nhập quản trị' }),
+    ).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'test@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), {
+      target: { value: 'password123' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }))
+    expect(await screen.findByRole('heading', { name: page })).toBeVisible()
+    expect(getMe).not.toHaveBeenCalled()
+  })
+
+  it('verifies the existing session before mounting a direct admin route', async () => {
+    sessionStorage.setItem('qhs-access-token', 'test-access')
+    sessionStorage.setItem(
+      'qhs-user',
+      JSON.stringify({ id: 'user-1', name: 'Saved', role: 'ADMIN' }),
+    )
+    vi.spyOn(mockApi, 'getMe').mockResolvedValue({
+      id: 'user-1',
+      email: 'test@example.com',
+      role: 'CUSTOMER',
+    })
+    vi.spyOn(mockApi, 'getAddresses').mockResolvedValue([])
+    render(
+      <MemoryRouter initialEntries={['/admin/orders']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route path="orders" element={<h1>Đơn hàng quản trị</h1>} />
+            </Route>
+            <Route path="/" element={<h1>Trang chủ cửa hàng</h1>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    expect(screen.queryByText('Đơn hàng quản trị')).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Trang chủ cửa hàng' }),
+    ).toBeVisible()
   })
 
   it('validates password mismatch on register', async () => {

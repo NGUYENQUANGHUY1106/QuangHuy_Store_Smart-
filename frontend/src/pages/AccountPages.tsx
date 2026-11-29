@@ -1,17 +1,32 @@
 import { MapPin, Package, ShieldCheck, UserRound } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Navigate, NavLink, Outlet } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Breadcrumb } from '../components/Breadcrumb'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
 import { ProfileAvatar } from '../components/ReviewDetails'
 import { mockApi } from '../services/mockApi'
+import { isMobileShell } from '../utils/mobileShell'
 
 export function AccountLayoutPage() {
-  const { user } = useAuth()
+  const { user, restoring, logout } = useAuth()
+  const location = useLocation()
+  const embedded = isMobileShell()
+  if (restoring)
+    return (
+      <p role="status" className="account-page">
+        Đang tải tài khoản…
+      </p>
+    )
   if (!user) {
-    return <Navigate to="/login" replace />
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={embedded ? { returnTo: location.pathname } : undefined}
+      />
+    )
   }
 
   return (
@@ -25,6 +40,11 @@ export function AccountLayoutPage() {
           <h1>Tài khoản của tôi</h1>
           <p>{user.name}</p>
         </div>
+        {embedded && (
+          <Button size="sm" variant="secondary" onClick={logout}>
+            Đăng xuất
+          </Button>
+        )}
       </header>
       <div className="account-layout">
         <aside className="account-sidebar">

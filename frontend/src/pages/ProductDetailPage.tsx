@@ -89,21 +89,22 @@ export function ProductDetailPage() {
     (variant) =>
       variant.color === selectedColor && variant.size === selectedSize,
   )
+  const images = product.images ?? []
   const photos = [
-    ...(product.images ?? []).filter((image) => image.color === selectedColor),
-    ...(product.images ?? []).filter(
-      (image) => !image.color && image.color !== selectedColor,
-    ),
+    ...images.filter((image) => image.color && image.color === selectedColor),
+    ...images.filter((image) => !image.variantId && !image.color),
   ]
-  const currentImage = photos.find((image) => image.url === photo)
+  if (
+    images.length === 0 &&
+    product.image &&
+    !product.image.endsWith('/product-placeholder.svg')
+  ) {
+    photos.push({ id: 'cover', url: product.image, alt: product.name })
+  }
+  const currentPhoto = photos.find((image) => image.id === photo) ?? photos[0]
   const colorPrices = product.variants
     .filter((variant) => variant.color === selectedColor)
     .map((variant) => variant.unitPrice ?? product.salePrice)
-  const mainImage =
-    currentImage?.url ||
-    photos[0]?.url ||
-    (product.images?.some((image) => image.color) ? undefined : product.image)
-
   const addToCart = async () => {
     if (!selectedVariant || selectedVariant.stock === 0) {
       setMessage('Vui lòng chọn màu và size còn hàng.')
@@ -146,28 +147,30 @@ export function ProductDetailPage() {
       <div className="product-detail-grid">
         <div className="product-gallery">
           <div className="product-main-image">
-            {mainImage ? (
+            {currentPhoto ? (
               <img
-                src={mainImage}
-                alt={currentImage?.alt || photos[0]?.alt || product.name}
+                src={currentPhoto.url}
+                alt={currentPhoto.alt || product.name}
               />
             ) : (
               <p>Chưa có ảnh cho phối màu này.</p>
             )}
           </div>
-          <div className="product-thumbnails">
-            {photos.map((image, index) => (
-              <button
-                key={image.id}
-                type="button"
-                aria-pressed={image.url === mainImage}
-                aria-label={image.alt || `Ảnh sản phẩm ${index + 1}`}
-                onClick={() => setPhoto(image.url)}
-              >
-                <img src={image.url} alt="" />
-              </button>
-            ))}
-          </div>
+          {photos.length > 1 && (
+            <div className="product-thumbnails">
+              {photos.map((image, index) => (
+                <button
+                  key={image.id}
+                  type="button"
+                  aria-pressed={image.id === currentPhoto?.id}
+                  aria-label={image.alt || `Ảnh sản phẩm ${index + 1}`}
+                  onClick={() => setPhoto(image.id)}
+                >
+                  <img src={image.url} alt="" loading="lazy" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <section className="product-info">
@@ -285,7 +288,11 @@ export function ProductDetailPage() {
                 id: product.id,
                 slug: product.slug,
                 name: product.name,
-                thumbnail: photos[0]?.url ?? mainImage ?? null,
+                thumbnail:
+                  photos[0]?.url ??
+                  (images.some((image) => image.color)
+                    ? null
+                    : product.image || null),
                 price: String(
                   selectedVariant?.unitPrice ??
                     (colorPrices.length

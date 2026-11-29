@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Quang Huy Sport",
+    "slug": "quang-huy-sport",
+    "scheme": "quanghuysport",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "platforms": ["android", "ios"],
+    "plugins": ["expo-router", "expo-font"],
+    "android": { "package": "vn.quanghuysport.mobile" },
+    "ios": { "bundleIdentifier": "vn.quanghuysport.mobile", "supportsTablet": true }
+  }
+}

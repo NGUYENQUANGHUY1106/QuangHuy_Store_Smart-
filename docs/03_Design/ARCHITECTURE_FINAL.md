@@ -20,6 +20,8 @@ Không sửa hồi tố các proposal cũ thành approved. Khi duyệt ghi ngư�
 
 ## 2. Topology và Django apps
 
+Web dùng React/Vite với cây route Customer và Admin riêng. Mobile dùng Expo Router cho màn native, catalog và điều hướng. WebView tái sử dụng các biểu mẫu đăng nhập, giỏ hàng và quản trị. Khi route thuộc `/admin/*`, app hiển thị portal quản trị toàn màn hình. Cả hai client dùng cùng Django/DRF, PostgreSQL, REST và WebSocket ASGI. Django cấp JWT và kiểm tra role ở API. Trang Admin xác thực lại phiên khi tải mới trước khi hiển thị nội dung. [Khởi chạy và cấu hình môi trường](../../README.md#chạy-web-và-mobile).
+
 Browser React/TS/Tailwind → HTTPS reverse proxy (static SPA + API cùng origin) → Django/DRF → PostgreSQL. Private media đi qua authorization backend; product media public riêng. Nếu AI được bật: cùng source release có worker process chuyên GPU; không chạy inference trong HTTP request. PostgreSQL giữ job/status và nghiệp vụ, Redis chỉ broker nếu dùng Celery, không giữ stock/session làm nguồn chính.
 
 | App | Trách nhiệm, model sở hữu | Requirement / UI |

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { mockApi } from '../services/mockApi'
+import { randomUuid } from '../utils/randomUuid'
 
 export type ChatProductSelection = {
   product_id: string
@@ -252,7 +253,7 @@ export function useProductChat(userId: string | undefined, shop = false) {
     if (!snapshot.conversation || (!body.trim() && !product)) return false
     transmit({
       conversation: snapshot.conversation,
-      client_id: crypto.randomUUID(),
+      client_id: randomUuid(),
       body,
       product,
       preview,

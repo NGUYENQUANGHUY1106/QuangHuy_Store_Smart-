@@ -8,6 +8,7 @@ import {
   products,
   vouchers,
 } from '../data/mockData.js'
+import { randomUuid } from '../utils/randomUuid'
 
 export {
   brands,
@@ -155,6 +156,7 @@ function mapCatalogProduct(summary, detail) {
       id: entry.id,
       url: mediaUrl(entry.url),
       alt: entry.alt_text,
+      variantId: entry.variant_id,
       color: detail?.variants?.find(
         (variant) => variant.id === entry.variant_id,
       )?.color,
@@ -192,7 +194,7 @@ export const mockApi = {
     const body = JSON.stringify({ items })
     const storageKey = 'qhs-cart-merge'
     const saved = localStorage.getItem(storageKey)?.split('|', 2)
-    const key = saved?.[1] === body ? saved[0] : crypto.randomUUID()
+    const key = saved?.[1] === body ? saved[0] : randomUuid()
     localStorage.setItem(storageKey, `${key}|${body}`)
     const result = await fetchJson('/cart/merge', {
       method: 'POST',
@@ -404,26 +406,26 @@ export const mockApi = {
     })
   },
   async logout() {
+    const headers = authHeaders({ 'Content-Type': 'application/json' })
     const refresh =
       typeof sessionStorage !== 'undefined'
         ? sessionStorage.getItem('qhs-refresh-token')
         : null
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('qhs-access-token')
+      sessionStorage.removeItem('qhs-refresh-token')
+      sessionStorage.removeItem('qhs-user')
+    }
     try {
       if (refresh) {
         await fetchJson('/auth/logout', {
           method: 'POST',
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          headers,
           body: JSON.stringify({ refresh }),
         })
       }
     } catch {
       // Ignored
-    } finally {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.removeItem('qhs-access-token')
-        sessionStorage.removeItem('qhs-refresh-token')
-        sessionStorage.removeItem('qhs-user')
-      }
     }
   },
   async getMe() {
@@ -496,8 +498,10 @@ export const mockApi = {
     }
     return { categories, brands: brandPage.results }
   },
-  async getSearchSuggestions(query) {
-    return fetchJson(`/search/suggestions?q=${encodeURIComponent(query)}`)
+  async getSearchSuggestions(query, signal) {
+    return fetchJson(`/search/suggestions?q=${encodeURIComponent(query)}`, {
+      signal,
+    })
   },
   /** @param {Record<string, string | number | string[] | undefined>} params */
   async getCatalogProducts(params = {}, includeDetails = true) {
