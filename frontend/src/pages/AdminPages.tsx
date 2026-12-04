@@ -261,6 +261,7 @@ type AdminOrderResponse = {
   status: string
   created_at?: string
   total: string
+  address_snapshot?: { note?: string }
   items?: {
     product_name_snapshot: string
     sku_snapshot: string
@@ -406,6 +407,12 @@ export function AdminOrderDetailPage() {
               <dt>Tổng tiền</dt>
               <dd>{formatVnd(order.total)}</dd>
             </div>
+            {apiOrder?.address_snapshot?.note && (
+              <div>
+                <dt>Ghi chú giao hàng</dt>
+                <dd>{apiOrder.address_snapshot.note}</dd>
+              </div>
+            )}
           </dl>
         </section>
       </div>

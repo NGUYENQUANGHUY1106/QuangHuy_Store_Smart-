@@ -46,6 +46,7 @@ import { NewReviewPage, ReviewHistoryPage } from '../pages/ReviewsPages'
 import { AdminReviewsPage } from '../pages/AdminReviewsPage'
 import { AdminDashboardPage } from '../pages/AdminDashboardPage'
 import { AdminMessagesPage } from '../pages/AdminMessagesPage'
+import { AdminAssistantPage } from '../pages/AdminAssistantPage'
 import { reportMobileRoute } from '../utils/mobileShell'
 import { AdminLoginPage } from '../pages/AdminLoginPage'
 import {
@@ -345,6 +346,10 @@ export function AppRouter() {
         <Route path="/admin/login" element={<AdminLoginPage />} />
         <Route path="/admin" element={<AdminLayout />}>
           <Route path="/admin/messages" element={<AdminMessagesPage />} />
+          <Route
+            path="/admin/shopping-assistant"
+            element={<AdminAssistantPage />}
+          />
           {adminRoutes
             .filter((route) => route.code !== 'A01')
             .map((route) => {

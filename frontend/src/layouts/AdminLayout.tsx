@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Bot,
   MessageSquare,
   MessagesSquare,
   Package,
@@ -27,6 +28,7 @@ const adminNavigation = [
   { label: 'Voucher', href: '/admin/vouchers', icon: Package },
   { label: 'Đánh giá', href: '/admin/reviews', icon: MessageSquare },
   { label: 'Tin nhắn', href: '/admin/messages', icon: MessagesSquare },
+  { label: 'Trợ lý mua sắm', href: '/admin/shopping-assistant', icon: Bot },
   { label: 'Cài đặt', href: '/admin/settings', icon: Warehouse },
 ]
 
