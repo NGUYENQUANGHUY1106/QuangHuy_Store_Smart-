@@ -1,0 +1,189 @@
+.shopping-assistant {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 40;
+}
+
+body:has(.chat-popup:not([hidden])) .shopping-assistant {
+  display: none;
+}
+
+body:has(.chat-minimized) .shopping-assistant {
+  bottom: max(76px, env(safe-area-inset-bottom));
+}
+
+.assistant-launch,
+.assistant-composer button {
+  display: inline-grid;
+  place-items: center;
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.assistant-launch {
+  border-radius: 50%;
+  width: 52px;
+  height: 52px;
+  box-shadow: 0 4px 18px #0003;
+}
+
+.assistant-panel {
+  width: min(410px, calc(100vw - 32px));
+  height: min(660px, calc(100dvh - 48px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 14px 44px #0003;
+}
+
+.assistant-panel[hidden] {
+  display: none;
+}
+
+.assistant-header,
+.assistant-composer,
+.assistant-controls,
+.assistant-selection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-header {
+  padding: 10px 12px;
+  background: var(--color-secondary);
+  color: white;
+}
+
+.assistant-header > div {
+  flex: 1;
+}
+.assistant-header small {
+  display: block;
+}
+.assistant-header button {
+  padding: 6px;
+}
+.assistant-messages {
+  overflow: auto;
+  flex: 1;
+  padding: 12px;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.assistant-message {
+  margin: 0 0 9px;
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: #f4f2ec;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.assistant-customer {
+  margin-left: 34px;
+  background: #fff0e6;
+}
+.assistant-staff {
+  border-inline-start: 3px solid var(--color-primary);
+}
+.assistant-controls {
+  flex-wrap: wrap;
+}
+.assistant-toolbar {
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--type-caption);
+}
+.assistant-toolbar button,
+.assistant-card > a,
+.assistant-message a {
+  text-decoration: underline;
+}
+.assistant-composer {
+  padding: 8px 12px 12px;
+}
+.assistant-composer input {
+  min-width: 0;
+  flex: 1;
+}
+.assistant-composer input,
+.assistant-card input,
+.assistant-card select,
+.assistant-checkout input,
+.assistant-checkout select,
+.assistant-checkout textarea {
+  width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  padding: 8px;
+}
+.assistant-composer input,
+.assistant-checkout input,
+.assistant-checkout textarea {
+  font-size: 1rem;
+}
+.assistant-cards {
+  display: flex;
+  overflow: auto;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+}
+.assistant-card,
+.assistant-checkout {
+  display: grid;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.assistant-card {
+  flex: 0 0 min(246px, 89%);
+  scroll-snap-align: start;
+}
+.assistant-card img {
+  width: 100%;
+  height: 82px;
+  object-fit: contain;
+}
+.assistant-selection img {
+  width: 74px;
+  height: 64px;
+  object-fit: contain;
+}
+.assistant-checkout dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.assistant-error {
+  padding: 4px 12px;
+  color: #9c2519;
+}
+.assistant-typing {
+  font-size: var(--type-caption);
+}
+
+@media (max-width: 760px) {
+  .shopping-assistant {
+    bottom: max(72px, env(safe-area-inset-bottom));
+  }
+  .assistant-panel {
+    height: min(610px, calc(100dvh - 100px));
+  }
+
+  body:has(.chat-minimized) .shopping-assistant {
+    bottom: max(118px, env(safe-area-inset-bottom));
+  }
+
+  body:has(.chat-minimized) .assistant-panel {
+    max-height: calc(100dvh - 142px);
+  }
+}
