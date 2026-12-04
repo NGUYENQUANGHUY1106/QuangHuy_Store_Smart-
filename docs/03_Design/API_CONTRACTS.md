@@ -149,7 +149,7 @@ Job `{id,variant_id,status,created_at,expires_at,error_code?,model_version?,inpu
 | Reviews / FR-REV-001 | GET /products/{slug}/reviews G page visible; POST /reviews U `{order_item_id,rating,body}` →201 Review; PATCH /reviews/{id} owner `{rating?,body?}` nếu policy cho →200; admin POST /admin/reviews/{id}/moderation `{status,reason,expected_version}` →200. Duplicate item409, ineligible403, XSS validation/sanitization |
 | OAuth / FR-OAUTH-001 | identity routes §2; linking contract chỉ hoàn thiện provider-specific sau quyết định; không bật placeholder |
 | Email/expiry / FR-BG-001/002 | Job nội bộ, không public endpoint kích hoạt arbitrary; staff retry nếu có endpoint phải có permission/audit, không gửi trùng |
-| Assistant / FR-AI-001 | Chưa chọn chatbot hay summary: không giả định một API dùng cả hai. Task QHS-038 phải chốt hành vi, input/output, limits, data access và contract riêng trước Ready |
+| Assistant / FR-AI-001 | `GET /shopping-assistant`, `POST /shopping-assistant`. Khách theo UUID hội thoại, tài khoản có kiểm chủ sở hữu. `POST` nhận tin nhắn hoặc lựa chọn `product,variant_id,quantity`. Trả `selection,selection_card,shipping_choices,checkout_preview`; `cart_changed` khi đã thêm thật. Xác nhận COD dùng `checkout_confirmation`; báo giá cũ trả 409. [Chi tiết](../06_Deployment/Shopping_Assistant.md) |
 
 Các provider callbacks và OAuth details còn TBD là blocker thực, không phải sandbox integration đã hoàn tất. API user management/settings/banner/wishlist/support chỉ thêm sau FR/scope được duyệt.
 

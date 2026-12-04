@@ -169,6 +169,24 @@ Phạm vi `apps/analytics`, `AdminDashboardPage`, CSS, service và test. `python
 - QHS-011.2 — Logo Web Customer/Admin · 01/12/2026 · **Review** · NFR-UX-001, UI-C01/A01/A02 · Phụ thuộc giao diện QHS-011 và layout Admin hiện có. QHS-011.2-AC1 yêu cầu ảnh Designer hiện thay logo ở header/footer, trang đăng nhập/đăng ký khách, trang đăng nhập quản trị và sidebar Admin. QHS-011.2-AC2 yêu cầu khung tròn giữ tỷ lệ gốc. Phạm vi `frontend/src` và tài liệu, baseline `86fe324`, Windows và Chrome, không cần DB để kiểm bố cục. **PASS** `npx.cmd vitest run` 32/32, `npm.cmd run build`, Prettier trên file đã sửa, Chrome Customer và các trang auth ở 320/390/768/1440 px, sidebar ở 320/1440 px với phiên kiểm thử. Không có migration hoặc thay đổi API. Rollback bằng cách hoàn nguyên thay đổi frontend của task.
 ### QHS-038 — Trợ lý mua sắm Web và Expo
 
+04/12/2026 · **Review** · QHS-038-AC1/AC2/AC3 · FR-AI-001 / FR-CAT-001 /
+FR-CART-001 / FR-CHK-001 / FR-ORD-001. Đồng bộ lựa chọn biến thể giữa chat,
+thẻ Web và Expo. Kiểm giỏ thật, dùng địa chỉ mặc định, xác nhận COD và
+gửi lại theo khóa báo giá. PostgreSQL 18.6, pytest 68/68, Chrome E2E 1/1,
+Web 32/32, Expo 4/4 qua LAN; lint/typecheck/build và export Android/iOS
+đạt. Gemini thật trả HTTP 200, lấy ba mẫu Nike size 43. Thiết bị vật lý
+chưa kiểm thử. Không có migration mới.
+[Xem ma trận và lệnh kiểm chứng](06_Deployment/Shopping_Assistant.md).
+
+04/12/2026 · **Review** · FR-AI-001/FR-CAT-001/FR-CART-001/FR-CHK-001/FR-ORD-001 ·
+QHS-038-AC1/AC2/AC3 · Gemini gọi công cụ nhiều bước, giữ danh sách và ngữ cảnh
+theo phiên. Web và Expo có thẻ xem trước, xác nhận COD gắn với báo giá và
+truy cập giỏ/đơn hàng. PASS PostgreSQL 18.6: pytest 65/65 và Chrome E2E 1/1.
+Gemini thật trả 200 hai lượt, truy xuất ba mẫu Nike theo size. Web Vitest
+32/32, typecheck/build và Expo typecheck/export Android+iOS đạt. Chưa chạy
+trên thiết bị thật. Không có migration mới.
+[Cấu hình và bằng chứng](06_Deployment/Shopping_Assistant.md).
+
 03/12/2026 · **Review** · QHS-038-AC1 · Sửa truy vấn catalog dạng hỏi có hàng trong tiếng Việt, gồm `có Nike không` và `có Vapor 16 ko`. Giữ bộ lọc size và phân biệt có mẫu với biến thể còn hàng. `pytest` 63/63, test trợ lý 7/7, Ruff và mypy đạt. Đối chiếu PostgreSQL local thấy ba mẫu giày Nike và Vapor 16 Elite có chín biến thể tồn dương tại thời điểm kiểm tra. Không có migration.
 
 03/12/2026 · **Review** · QHS-038-AC2 hồi quy đặt COD qua chat. Giữ số lượng khi khách bổ sung size, nhận thông tin giao hàng theo nhãn, giữ địa chỉ khi điều chỉnh tồn và yêu cầu xác nhận báo giá mới. Expo thêm liên kết theo dõi từ tin nhắn đơn. `pytest` 62/62 trên PostgreSQL local, Ruff, mypy và Expo TypeScript đạt. Web/API local trả HTTP 200. Chưa chạy giao diện Expo trên điện thoại. Không có migration mới. [Cách thử](06_Deployment/Shopping_Assistant.md).

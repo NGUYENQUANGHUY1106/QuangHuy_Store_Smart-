@@ -53,6 +53,14 @@ Script tự chọn IPv4 và cấu hình CORS, origin chat, URL API của Web và
 
 Mở `http://127.0.0.1:8000/health`: kết nối PostgreSQL + SELECT 1 thành công trả HTTP 200 `{"status":"ok"}`; DB lỗi trả 503 `{"status":"unavailable"}`, không lộ lỗi kết nối. Endpoint không chứng nhận migration đầy đủ, không kiểm tra GPU và không thể thay test nghiệp vụ. Health chỉ cho GET/HEAD/OPTIONS.
 
+### Trợ lý mua sắm trên Web và Expo
+
+Tùy chọn Gemini dùng `SHOP_ASSISTANT_GEMINI_KEY` và
+`SHOP_ASSISTANT_GEMINI_MODEL` trong `backend/.env`. Đặt
+`SHOP_ASSISTANT_AI_REQUESTS_PER_DAY` để giới hạn số lần gọi. Khởi động lại
+backend và bật **Dùng Gemini cho tư vấn** trong trợ lý.
+[Xem hướng dẫn cấu hình, các công cụ và luồng COD](docs/06_Deployment/Shopping_Assistant.md).
+
 ## Chạy riêng Web trong chế độ HMR
 
 ```powershell
