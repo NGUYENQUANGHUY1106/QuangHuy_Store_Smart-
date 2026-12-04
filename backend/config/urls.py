@@ -14,6 +14,7 @@ urlpatterns = [
     path("", include("apps.inventory.urls")),
     path("", include("apps.analytics.urls")),
     path("", include("apps.reviews.urls")),
+    path("", include("apps.shopping_assistant.urls")),
 ]
 
 if settings.DEBUG:

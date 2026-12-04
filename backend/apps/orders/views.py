@@ -30,6 +30,7 @@ from apps.catalog.models import (
 )
 from apps.identity.models import User
 from apps.identity.permissions import IsAdminRole
+from apps.shopping_assistant.models import Conversation, Message, conversation_cutoff
 from apps.vouchers.models import Voucher
 
 from .models import CheckoutRequest, Order, OrderItem, OrderStatusEvent
@@ -194,7 +195,12 @@ class CheckoutView(APIView):
     def post(self, request: Request) -> Response:
         user = request.user
         assert isinstance(user, User)
-        key = request.headers.get("Idempotency-Key", "").strip()
+        return self.create_order(
+            user, request.data, request.headers.get("Idempotency-Key", "").strip()
+        )
+
+    @staticmethod
+    def create_order(user: User, data: Mapping[str, object], key: str) -> Response:
         if len(key) < 16 or len(key) > 128:
             return Response(
                 {
@@ -205,7 +211,7 @@ class CheckoutView(APIView):
                 },
                 status=400,
             )
-        payment_method = str(request.data.get("payment_method", "COD")).upper()
+        payment_method = str(data.get("payment_method", "COD")).upper()
         if payment_method not in {
             Order.PaymentMethod.COD,
             Order.PaymentMethod.BANK_TRANSFER,
@@ -220,10 +226,8 @@ class CheckoutView(APIView):
                 },
                 status=400,
             )
-        address = CheckoutAddressSerializer(data=request.data.get("address_snapshot"))
-        canonical = json.dumps(
-            request.data, sort_keys=True, ensure_ascii=False, default=str
-        )
+        address = CheckoutAddressSerializer(data=data.get("address_snapshot"))
+        canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
         request_hash = hashlib.sha256(canonical.encode()).hexdigest()
 
         with transaction.atomic():
@@ -256,7 +260,30 @@ class CheckoutView(APIView):
                     )
 
             address.is_valid(raise_exception=True)
-            direct = direct_selection(request.data)
+            direct = direct_selection(data)
+            conversation = None
+            if "assistant_conversation" in data:
+                try:
+                    conversation_id = UUID(str(data["assistant_conversation"]))
+                except ValueError as error:
+                    raise ValidationError("Hội thoại không hợp lệ.") from error
+                conversation = (
+                    Conversation.objects.select_for_update()
+                    .filter(
+                        pk=conversation_id,
+                        owner=user,
+                        updated_at__gte=conversation_cutoff(),
+                    )
+                    .first()
+                )
+                if (
+                    conversation is None
+                    or not direct
+                    or payment_method != Order.PaymentMethod.COD
+                ):
+                    raise ValidationError(
+                        "Đặt hàng qua trợ lý cần hội thoại của bạn và thanh toán COD."
+                    )
             cart = None
             if direct is None:
                 cart = Cart.objects.select_for_update().filter(user=user).first()
@@ -271,7 +298,7 @@ class CheckoutView(APIView):
                 quantities = [(item.variant_id, item.qty) for item in cart_items]
                 product_ids = {item.variant.product_id for item in cart_items}
             else:
-                if "quote_token" not in request.data:
+                if "quote_token" not in data:
                     raise ValidationError({"detail": "Cần báo giá trước khi mua ngay."})
                 variant = ProductVariant.objects.filter(pk=direct[0]).first()
                 if variant is None:
@@ -308,11 +335,11 @@ class CheckoutView(APIView):
             quote, voucher = checkout_pricing(
                 user,
                 locked_inventory,
-                normalize_voucher_code(request.data),
+                normalize_voucher_code(data),
                 lock_voucher=True,
             )
-            if "quote_token" in request.data:
-                token = request.data["quote_token"]
+            if "quote_token" in data:
+                token = data["quote_token"]
                 try:
                     expected = (
                         signing.loads(
@@ -403,6 +430,12 @@ class CheckoutView(APIView):
 
             claim.order = order
             claim.save(update_fields=["order"])
+            if isinstance(conversation, Conversation):
+                Message.objects.create(
+                    conversation=conversation, role="order", text=order.number
+                )
+                conversation.revision += 1
+                conversation.save(update_fields=["revision", "updated_at"])
             if cart is not None:
                 CartItem.objects.filter(cart=cart).delete()
                 cart.revision += 1
