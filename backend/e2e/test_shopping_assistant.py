@@ -46,6 +46,10 @@ def test_shopping_assistant_customer_cod_and_staff_reply(live_server):
         unit_price=750000,
     )
     inventory = InventoryBalance.objects.create(variant=variant, stock_qty=3)
+    alternate = ProductVariant.objects.create(
+        product=product, sku="E2E-43-O", size="43", color="Cam", unit_price=950000
+    )
+    InventoryBalance.objects.create(variant=alternate, stock_qty=2)
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
@@ -64,6 +68,14 @@ def test_shopping_assistant_customer_cod_and_staff_reply(live_server):
         text = dialog.get_by_role("textbox", name="Tin nhắn cho trợ lý")
         text.fill("Mizuno E2E Pro còn size 43?")
         text.press("Enter")
+        dialog.get_by_label("Màu / Size").select_option(str(variant.pk))
+        expect(
+            dialog.get_by_text("Đã chọn Mizuno E2E Pro", exact=False)
+        ).to_be_visible()
+        text.fill("Thêm vào giỏ hàng")
+        text.press("Enter")
+        expect(dialog.get_by_text("Đã thêm 1", exact=False)).to_be_visible()
+        expect(shopper.get_by_label("Giỏ hàng, 1 sản phẩm")).to_be_attached()
         dialog.get_by_role("button", name="Mua ngay", exact=True).click()
         dialog.get_by_label("Người nhận").fill("Test receiver")
         dialog.get_by_label("Số điện thoại").fill("0900000000")

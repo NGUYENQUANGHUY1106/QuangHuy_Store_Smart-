@@ -29,17 +29,51 @@ export type AssistantCard = {
 }
 export type AssistantMessage = {
   id: number
-  role: 'customer' | 'assistant' | 'staff' | 'order'
+  role: 'customer' | 'assistant' | 'staff' | 'order' | 'action'
   text: string
   cards: AssistantCard[]
 }
+type CheckoutPreview = {
+  confirmation: string
+  recipient?: string
+  phone_suffix?: string
+  street?: string
+  product: string
+  size: string
+  color: string
+  quantity: number
+  subtotal: string
+  discount: string
+  shipping: string
+  total: string
+}
+
 type AssistantThread = {
+  selection_card?: AssistantCard | null
+  selection?: {
+    slug?: string
+    variant_id?: string
+    quantity?: number
+  } | null
+  shipping_choices?: { number: number; street: string; recipient: string }[]
+  cart_changed?: boolean
+
+  checkout_preview?: CheckoutPreview | null
   id: string | null
   enabled: boolean
   greeting: string
   suggestions: string[]
   messages: AssistantMessage[]
   support_requested: boolean
+}
+
+const customerPages: Record<string, { path: string; label: string }> = {
+  cart: { path: '/cart', label: 'Mở giỏ hàng' },
+  orders: { path: '/account/orders', label: 'Đơn hàng của tôi' },
+  search: { path: '/search', label: 'Tìm sản phẩm' },
+  size_guide: { path: '/size-guide', label: 'Hướng dẫn chọn size' },
+  support: { path: '/support', label: 'Mở trang hỗ trợ' },
+  login: { path: '/login', label: 'Đăng nhập' },
 }
 
 const greeting =
@@ -57,12 +91,14 @@ export function ShoppingAssistant() {
 }
 
 function AssistantSession({ signedIn }: { signedIn: boolean }) {
+  const { refreshCart } = useCart()
   const [open, setOpen] = useState(false)
   const [opened, setOpened] = useState(false)
   const [thread, setThread] = useState<AssistantThread>()
   const [message, setMessage] = useState('')
   const [allowAi, setAllowAi] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [busyLabel, setBusyLabel] = useState('Trợ lý đang xử lý…')
   const [error, setError] = useState('')
   const [checkout, setCheckout] = useState<Selection>()
   const [showCart, setShowCart] = useState(false)
@@ -114,9 +150,23 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
     text?: string
     product?: string
     new?: boolean
+    checkout_confirmation?: string
+    variant_id?: string
+    quantity?: number
   }) {
     if (pending.current) return
     pending.current = true
+    const words = body.text?.trim().toLocaleLowerCase('vi') ?? ''
+    setBusyLabel(
+      body.checkout_confirmation ||
+        /^(xác nhận|lên đơn|đặt luôn|mua ngay)/.test(words)
+        ? 'Đang xử lý đơn hàng…'
+        : /^(thêm|bỏ).*(giỏ)/.test(words)
+          ? 'Đang thêm vào giỏ hàng…'
+          : body.variant_id || /(?:màu|size|tồn kho)/.test(words)
+            ? 'Đang kiểm tra biến thể và tồn kho…'
+            : 'Trợ lý đang xử lý…',
+    )
     setBusy(true)
     setError('')
     try {
@@ -128,6 +178,7 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
       id.current = next.id
       if (!signedIn && next.id) sessionStorage.setItem(guestKey, next.id)
       setThread(next)
+      if (next.cart_changed) await refreshCart()
       if (body.text === message.trim()) setMessage('')
       if (body.new) setCheckout(undefined)
     } catch (failure) {
@@ -207,42 +258,188 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
                 ))}
               </div>
             )}
-            {thread?.messages.map((entry) => (
-              <div key={entry.id}>
-                <p className={`assistant-message assistant-${entry.role}`}>
-                  {entry.role === 'staff' && <strong>Nhân viên · </strong>}
-                  {entry.role === 'order' ? (
-                    <>
-                      Đặt hàng thành công! Mã đơn{' '}
-                      <Link
-                        to={`/account/orders/${encodeURIComponent(entry.text)}`}
-                      >
-                        {entry.text}
-                      </Link>
-                      .
-                    </>
-                  ) : (
-                    entry.text
+            {thread?.messages.map((entry) => {
+              if (entry.role === 'action') {
+                const selected = thread.selection
+                if (
+                  entry.text === 'online_checkout' &&
+                  selected?.slug &&
+                  selected.variant_id
+                ) {
+                  const params = new URLSearchParams({
+                    product: selected.slug,
+                    variant: selected.variant_id,
+                    qty: String(selected.quantity ?? 1),
+                  })
+                  return (
+                    <Link
+                      key={entry.id}
+                      to={`/checkout?${params}`}
+                      onClick={() => setOpen(false)}
+                    >
+                      Đến trang thanh toán
+                    </Link>
+                  )
+                }
+                const page = customerPages[entry.text]
+                return (
+                  page && (
+                    <div className="assistant-controls" key={entry.id}>
+                      {page.path === '/cart' ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => setShowCart(true)}
+                        >
+                          {page.label}
+                        </Button>
+                      ) : (
+                        <Link to={page.path} onClick={() => setOpen(false)}>
+                          {page.label}
+                        </Link>
+                      )}
+                    </div>
+                  )
+                )
+              }
+              return (
+                <div key={entry.id}>
+                  <p className={`assistant-message assistant-${entry.role}`}>
+                    {entry.role === 'staff' && <strong>Nhân viên · </strong>}
+                    {entry.role === 'order' ? (
+                      <>
+                        Đặt hàng thành công! Mã đơn{' '}
+                        <Link
+                          to={`/account/orders/${encodeURIComponent(entry.text)}`}
+                        >
+                          {entry.text}
+                        </Link>
+                        .
+                      </>
+                    ) : entry.role === 'assistant' ? (
+                      entry.text
+                        .split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)
+                        .map((part, index) =>
+                          part.startsWith('**') &&
+                          part.endsWith('**') &&
+                          part.length > 4 ? (
+                            <strong key={index}>{part.slice(2, -2)}</strong>
+                          ) : part.startsWith('`') &&
+                            part.endsWith('`') &&
+                            part.length > 2 ? (
+                            <code key={index}>{part.slice(1, -1)}</code>
+                          ) : (
+                            part
+                          ),
+                        )
+                    ) : (
+                      entry.text
+                    )}
+                  </p>
+                  {!!entry.cards.length && (
+                    <div className="assistant-cards">
+                      {entry.cards.map((card) => (
+                        <ChatCard
+                          key={`${card.id}:${thread.selection?.variant_id ?? ''}:${thread.selection?.quantity ?? ''}`}
+                          card={
+                            thread.selection_card?.slug === card.slug
+                              ? thread.selection_card
+                              : card
+                          }
+                          selected={
+                            thread.selection?.slug === card.slug
+                              ? thread.selection
+                              : undefined
+                          }
+                          onVariant={(variant_id, quantity) =>
+                            void turn({
+                              product: card.slug,
+                              variant_id,
+                              quantity,
+                            })
+                          }
+                          busy={busy}
+                          onPick={
+                            entry.cards.length > 1
+                              ? () => void turn({ product: card.slug })
+                              : undefined
+                          }
+                          onBuy={setCheckout}
+                        />
+                      ))}
+                    </div>
                   )}
-                </p>
-                {!!entry.cards.length && (
-                  <div className="assistant-cards">
-                    {entry.cards.map((card) => (
-                      <ChatCard
-                        key={card.id}
-                        card={card}
-                        onPick={
-                          entry.cards.length > 1
-                            ? () => void turn({ product: card.slug })
-                            : undefined
-                        }
-                        onBuy={setCheckout}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
+                </div>
+              )
+            })}
+            {thread?.shipping_choices?.map(({ number, recipient, street }) => (
+              <Button
+                variant="secondary"
+                key={number}
+                disabled={busy}
+                onClick={() => void turn({ text: String(number) })}
+              >
+                {number}. {recipient} · {street}
+              </Button>
             ))}
+            {thread?.checkout_preview && !checkout && (
+              <section
+                className="assistant-checkout"
+                aria-label="Xem trước đơn COD"
+              >
+                <strong>Xem trước đơn COD</strong>
+                {thread.checkout_preview.street && (
+                  <p>
+                    Giao cho {thread.checkout_preview.recipient} ·{' '}
+                    {thread.checkout_preview.street} · •••
+                    {thread.checkout_preview.phone_suffix}
+                  </p>
+                )}
+                <p>
+                  {thread.checkout_preview.product} ·{' '}
+                  {thread.checkout_preview.color} /{' '}
+                  {thread.checkout_preview.size} ×{' '}
+                  {thread.checkout_preview.quantity}
+                </p>
+                <p>
+                  Tiền hàng{' '}
+                  {formatVnd(Number(thread.checkout_preview.subtotal))} · Giảm{' '}
+                  {formatVnd(Number(thread.checkout_preview.discount))}
+                </p>
+                <p>
+                  Vận chuyển{' '}
+                  {formatVnd(Number(thread.checkout_preview.shipping))} · Tổng{' '}
+                  {formatVnd(Number(thread.checkout_preview.total))}
+                </p>
+                <div className="assistant-controls">
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      void turn({
+                        text: 'Xác nhận đặt hàng',
+                        checkout_confirmation:
+                          thread.checkout_preview?.confirmation,
+                      })
+                    }
+                  >
+                    Xác nhận đặt hàng
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void turn({ text: 'Đổi địa chỉ' })}
+                  >
+                    Đổi địa chỉ
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void turn({ text: 'Hủy đặt hàng' })}
+                  >
+                    Hủy bản nháp
+                  </Button>
+                </div>
+              </section>
+            )}
             {checkout &&
               (signedIn && thread?.id ? (
                 <AssistantCheckout
@@ -266,7 +463,7 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
               ))}
             {busy && (
               <p role="status" className="assistant-typing">
-                Trợ lý đang soạn tin nhắn…
+                {busyLabel}
               </p>
             )}
             {showCart && <AssistantCart />}
@@ -305,7 +502,7 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
                 checked={allowAi}
                 onChange={(event) => setAllowAi(event.target.checked)}
               />{' '}
-              Dùng Gemini cho câu hỏi sản phẩm
+              Dùng Gemini để hiểu yêu cầu và tư vấn
             </label>
           </div>
           <form
@@ -403,14 +600,28 @@ function ChatCard({
   card,
   onPick,
   onBuy,
+  selected,
+  onVariant,
+  busy,
 }: {
   card: AssistantCard
   onPick?: () => void
   onBuy: (selection: Selection) => void
+  selected?: AssistantThread['selection']
+  onVariant: (id: string, quantity?: number) => void
+  busy: boolean
 }) {
   const { addItem } = useCart()
-  const [choice, setChoice] = useState(card.variants[0]?.id ?? '')
-  const [quantity, setQuantity] = useState(card.requested_qty ?? 1)
+  const [choice, setChoice] = useState(
+    card.variants.some((item) => item.id === selected?.variant_id)
+      ? (selected?.variant_id ?? '')
+      : card.variants.length === 1
+        ? card.variants[0].id
+        : '',
+  )
+  const [quantity, setQuantity] = useState(
+    selected?.quantity ?? card.requested_qty ?? 1,
+  )
   const [message, setMessage] = useState('')
   const [adding, setAdding] = useState(false)
   const variant = card.variants.find((item) => item.id === choice)
@@ -451,15 +662,23 @@ function ChatCard({
         <Button type="button" variant="secondary" onClick={onPick}>
           Chọn mẫu này
         </Button>
-      ) : variant ? (
+      ) : card.variants.length ? (
         <>
-          <strong>{formatVnd(Number(variant.unit_price))}</strong>
+          {variant && <strong>{formatVnd(Number(variant.unit_price))}</strong>}
           <label>
             Màu / Size
             <select
               value={choice}
-              onChange={(event) => setChoice(event.target.value)}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                setChoice(next)
+                if (next) onVariant(next, quantity > 0 ? quantity : undefined)
+              }}
             >
+              <option value="" disabled>
+                Chọn màu và size
+              </option>
               {card.variants.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.color} / {item.size}
@@ -472,13 +691,19 @@ function ChatCard({
             <input
               type="number"
               min={1}
-              max={variant.stock_qty}
+              max={variant?.stock_qty}
               value={quantity}
               onChange={(event) => setQuantity(Number(event.target.value))}
+              onBlur={() => {
+                if (variant && valid && quantity !== selected?.quantity)
+                  onVariant(variant.id, quantity)
+              }}
             />
           </label>
-          <small>Còn {variant.stock_qty} sản phẩm</small>
-          {!valid && <small>Chọn số lượng từ 1 đến {variant.stock_qty}.</small>}
+          {variant && <small>Còn {variant.stock_qty} sản phẩm</small>}
+          {variant && !valid && (
+            <small>Chọn số lượng từ 1 đến {variant.stock_qty}.</small>
+          )}
           <div className="assistant-controls">
             <Button
               type="button"
@@ -491,7 +716,9 @@ function ChatCard({
             <Button
               type="button"
               disabled={!valid}
-              onClick={() => onBuy({ card, variant, quantity })}
+              onClick={() => {
+                if (variant) onBuy({ card, variant, quantity })
+              }}
             >
               Mua ngay
             </Button>

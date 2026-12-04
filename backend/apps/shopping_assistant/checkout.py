@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -20,6 +21,13 @@ CONFIRM = {
     "xac nhan don hang",
     "dong y dat hang",
     "chot don",
+}
+STATUS = {
+    "PENDING": "Chờ xác nhận",
+    "CONFIRMED": "Đã xác nhận",
+    "SHIPPING": "Đang giao",
+    "COMPLETED": "Hoàn thành",
+    "CANCELLED": "Đã hủy",
 }
 BUY = re.compile(r"\b(dat hang|dat mua|mua|lay cho|lay \d|chot don)\b")
 QUANTITY = re.compile(
@@ -49,6 +57,17 @@ def requested_quantity(plain: str) -> int | None:
 
 def money(value: str) -> str:
     return f"{Decimal(value):,.0f}".replace(",", ".") + " đ"
+
+
+def ask_missing(
+    address: dict[str, Any],
+    ask: Callable[[str, str], tuple[str, dict[str, Any]]],
+) -> tuple[str, dict[str, Any]]:
+    if not address.get("receiver"):
+        return ask("Tên người nhận là gì?", "receiver")
+    if not address.get("phone"):
+        return ask("Số điện thoại người nhận là gì?", "phone")
+    return ask("Bạn gửi địa chỉ đầy đủ gồm số nhà, đường và tỉnh/thành nhé.", "street")
 
 
 def advance(
@@ -91,11 +110,9 @@ def advance(
     address = draft.setdefault("address", {})
     if not stage:
         qty = quantity if quantity is not None else context.get("quantity")
-        if qty is None:
-            return ask(
-                f"Bạn muốn lấy bao nhiêu đôi {variant.product.name}?", "quantity"
-            )
-        draft["quantity"] = int(qty)
+        draft["quantity"] = int(qty) if qty is not None else 1
+        draft["payment_method"] = "COD"
+        draft["shipping_method"] = "STANDARD"
     elif stage == "quantity":
         if quantity is None and re.fullmatch(r"[0-9]{1,4}", text.strip()):
             quantity = int(text.strip())
@@ -113,6 +130,7 @@ def advance(
     stock = getattr(variant, "inventory", None)
     available = stock.stock_qty if stock else 0
     count = draft["quantity"]
+    context["quantity"] = count
     if not available:
         context.pop("checkout", None)
         return "Biến thể này vừa hết hàng. Bạn hỏi màu hoặc size khác nhé.", context
@@ -137,8 +155,10 @@ def advance(
         order = response.data
         context.pop("checkout", None)
         context["last_order"] = order["number"]
+        context["last_order_id"] = order["id"]
         return (
             f"Phiếu xác nhận COD · {order['number']}\n"
+            f"Trạng thái: {STATUS[order['status']]}\n"
             f"{variant.product.name} · {variant.color} · "
             f"Size {variant.size} × {count}\n"
             f"Tiền hàng {money(order['subtotal'])} · Giảm {money(order['discount'])}\n"
@@ -160,37 +180,58 @@ def advance(
         )
 
     if not stage or (stage == "quantity" and not address.get("street")):
-        if address.get("phone"):
-            return ask("Bạn gửi địa chỉ đầy đủ để tôi báo giá nhé.", "street")
-        if address.get("receiver"):
-            return ask("Số điện thoại người nhận là gì?", "phone")
-        if Address.objects.filter(user=user).exists():
+        saved = Address.objects.filter(user=user)
+        default = saved.filter(is_default=True).first()
+        if default is not None:
+            plain = "dia chi mac dinh"
+            stage = "saved"
+        elif not address and saved.exists():
+            draft["choices"] = [
+                str(pk) for pk in saved.values_list("pk", flat=True)[:15]
+            ]
             return ask(
-                "Dùng địa chỉ đã lưu? Nhắn `dùng địa chỉ mặc định` hoặc `địa chỉ mới`.",
+                "Bạn chọn địa chỉ đã lưu bên dưới hoặc nhắn `địa chỉ mới`.",
                 "saved",
             )
-        return ask("Tên người nhận là gì?", "receiver")
+        else:
+            customer_name = user.get_full_name().strip()
+            if customer_name:
+                address.setdefault("receiver", customer_name)
+            if re.fullmatch(r"(?:0|\+84)[0-9]{9}", user.phone):
+                address.setdefault("phone", user.phone)
+            if not ADDRESS_FIELD.search(text):
+                return ask_missing(address, ask)
+            stage = "street"
     if stage == "saved":
         if plain in {"dia chi moi", "doi dia chi", "khong"}:
             draft["address"] = {}
+            draft.pop("address_id", None)
             return ask("Tên người nhận là gì?", "receiver")
-        if plain not in {
-            "dung dia chi mac dinh",
-            "dia chi mac dinh",
-            "dung dia chi da luu",
-        }:
-            return ask("Nhắn `dùng địa chỉ mặc định` hoặc `địa chỉ mới` nhé.", "saved")
-        saved = Address.objects.filter(user=user).first()
-        if saved is None:
-            return ask("Địa chỉ đã lưu không còn. Tên người nhận là gì?", "receiver")
+        addresses = Address.objects.filter(user=user)
+        index = re.fullmatch(r"(?:chon dia chi |dia chi )?([0-9]{1,2})", plain)
+        choices = draft.get("choices", [])
+        number = int(index[1]) if index else 0
+        saved_address = (
+            addresses.filter(pk=choices[number - 1]).first()
+            if 1 <= number <= len(choices)
+            else addresses.filter(is_default=True).first()
+            if plain in {"dia chi mac dinh", "dung dia chi mac dinh"}
+            else None
+        )
+        if saved_address is None:
+            return ask(
+                "Chọn số thứ tự của địa chỉ hoặc nhắn `địa chỉ mới` nhé.", "saved"
+            )
+        draft["address_id"] = str(saved_address.pk)
         address.update(
-            receiver=saved.receiver,
-            phone=saved.phone,
-            street=saved.street,
-            area=saved.area,
+            receiver=saved_address.receiver,
+            phone=saved_address.phone,
+            street=saved_address.street,
+            area=saved_address.area,
         )
     if stage in {"confirm", "requote"} and plain == "doi dia chi":
         draft["address"] = {}
+        draft.pop("address_id", None)
         return ask("Tên người nhận là gì?", "receiver")
     if stage in {"receiver", "phone", "street"}:
         fields = {
@@ -208,14 +249,8 @@ def advance(
             address["phone"] = phone_input
         if 8 <= len(street) <= 255 and any(char.isalpha() for char in street):
             address["street"] = street
-        if "receiver" not in address:
-            return ask("Bạn nhập họ tên người nhận, tối đa 100 ký tự nhé.", "receiver")
-        if "phone" not in address:
-            return ask("Số điện thoại người nhận là gì? Ví dụ 09xxxxxxxx.", "phone")
-        if "street" not in address:
-            return ask(
-                "Bạn gửi địa chỉ đầy đủ gồm số nhà, đường và tỉnh/thành nhé.", "street"
-            )
+        if not all(key in address for key in ("receiver", "phone", "street")):
+            return ask_missing(address, ask)
     if note_match:
         address["note"] = note_match.group(1).strip()
     if voucher_match:
@@ -243,14 +278,26 @@ def advance(
         "voucher_code": code,
         "quote_token": signing.dumps(amounts, salt="checkout-direct"),
     }
+    draft["preview"] = {
+        "product": variant.product.name,
+        "color": variant.color,
+        "size": variant.size,
+        "quantity": count,
+        "subtotal": amounts["subtotal"],
+        "discount": amounts["discount"],
+        "shipping": amounts["shipping"],
+        "total": amounts["total"],
+        "payment_method": "COD",
+        "recipient": address["receiver"],
+        "phone_suffix": address["phone"][-4:],
+        "street": address["street"],
+    }
     draft["key"] = str(uuid4())
-    phone = address["phone"]
     return ask(
         f"{variant.product.name} · {variant.color} · Size {variant.size} × {count}\n"
         f"Tiền hàng {money(amounts['subtotal'])} · Giảm {money(amounts['discount'])}\n"
         f"Vận chuyển {money(amounts['shipping'])} · "
         f"Tổng COD {money(amounts['total'])}\n"
-        f"Giao cho {address['receiver']} · •••{phone[-4:]}\n"
         "Nếu đúng, nhắn `Xác nhận đặt hàng`. Bạn cũng có thể nhắn "
         "`số lượng 2`, `đổi địa chỉ`, `ghi chú: …` hoặc `voucher: MÃ`.",
         "confirm",

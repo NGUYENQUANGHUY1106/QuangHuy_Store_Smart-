@@ -13,14 +13,28 @@ from rest_framework.response import Response
 from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 
-from apps.identity.models import User
+from apps.cart.views import CartItemListView
+from apps.identity.models import Address, User
 from apps.identity.permissions import IsAdminRole
 from apps.orders.models import Order
 
-from .catalog import normalize, search_cards, text_field
-from .checkout import BUY, CONFIRM, advance, requested_quantity
+from .agent import assistant_turn
+from .catalog import normalize, search_cards
+from .checkout import ADDRESS_FIELD, BUY, CONFIRM, STATUS, advance
 from .models import AssistantSettings, Conversation, Message, conversation_cutoff
-from .provider import redact, select_tool
+from .provider import redact
+from .selection import (
+    CART,
+    CART_REQUEST,
+    COLOR,
+    FIELDS,
+    PURCHASE,
+    SELECTION,
+    SIZE,
+    apply_selection,
+    selection_text,
+    spoken_quantity,
+)
 
 SUGGESTIONS = [
     "Kiểm tra sản phẩm còn hàng",
@@ -31,13 +45,6 @@ SUGGESTIONS = [
     "Hướng dẫn đặt hàng",
 ]
 ORDER_NUMBER = re.compile(r"\bQHS-[A-Z0-9]+(?:-[A-Z0-9]+)*\b", re.I)
-STATUS = {
-    "PENDING": "Chờ xác nhận",
-    "CONFIRMED": "Đã xác nhận",
-    "SHIPPING": "Đang giao",
-    "COMPLETED": "Hoàn thành",
-    "CANCELLED": "Đã hủy",
-}
 
 
 def active() -> QuerySet[Conversation]:
@@ -53,13 +60,54 @@ def settings_data(config: AssistantSettings) -> dict[str, Any]:
     }
 
 
-def snapshot(conversation: Conversation | None) -> dict[str, Any]:
+def snapshot(
+    conversation: Conversation | None, *, customer_view: bool = False
+) -> dict[str, Any]:
     if conversation is None:
         return {"id": None, "messages": [], "support_requested": False}
     messages = conversation.messages.order_by("-id").values(
         "id", "role", "text", "cards", "created_at"
     )[:80]
+    preview = None
+    choices = []
+    if customer_view:
+        draft = conversation.context.get("checkout", {})
+        if draft.get("stage") == "saved" and conversation.owner_id:
+            order = draft.get("choices", [])
+            addresses = {
+                str(row.pk): row
+                for row in Address.objects.filter(
+                    user_id=conversation.owner_id, pk__in=order
+                )
+            }
+            choices = [
+                {
+                    "number": i,
+                    "street": addresses[key].street,
+                    "recipient": addresses[key].receiver,
+                }
+                for i, key in enumerate(order, 1)
+                if key in addresses
+            ]
+        if draft.get("stage") == "confirm":
+            if draft.get("preview"):
+                preview = {**draft["preview"], "confirmation": draft.get("key")}
+    selected_cards = (
+        search_cards("", "", "", None, conversation.context["slug"])
+        if customer_view and conversation.context.get("slug")
+        else []
+    )
     return {
+        "checkout_preview": preview,
+        "shipping_choices": choices,
+        "selection_card": next(iter(selected_cards), None),
+        "selection": {
+            key: conversation.context[key]
+            for key in FIELDS
+            if key in conversation.context
+        }
+        if customer_view
+        else None,
         "id": conversation.id,
         "messages": list(reversed(list(messages))),
         "support_requested": conversation.support_requested,
@@ -97,6 +145,9 @@ class AssistantThrottle(SimpleRateThrottle):
 class TurnSerializer(serializers.Serializer[dict[str, Any]]):
     text = serializers.CharField(max_length=480, required=False)
     product = serializers.SlugField(max_length=240, required=False)
+    checkout_confirmation = serializers.UUIDField(required=False)
+    variant_id = serializers.UUIDField(required=False)
+    quantity = serializers.IntegerField(min_value=1, max_value=9999, required=False)
     use_ai = serializers.BooleanField(default=False)
     new = serializers.BooleanField(default=False)
 
@@ -229,21 +280,6 @@ def reply(
             plain,
         )
     )
-    # Send catalog questions only. Django handles checkout details separately.
-    safe_for_provider = redact(text) == text and not any(
-        word in plain
-        for word in ("dia chi", "so dien thoai", "nguoi nhan", "ma otp", "mat khau")
-    )
-    args = (
-        select_tool(text, context)
-        if data["use_ai"]
-        and text
-        and not slug
-        and not availability
-        and safe_for_provider
-        else None
-    )
-    args = args or {}
     size_match = re.search(r"\b(?:size|co)\s+(\d{2}|xs|s|m|l|xl|xxl)\b", plain)
     color_match = re.search(
         r"\bmau\s+(xanh(?: duong| la)?|do|den|trang|vang|hong|cam|tim|bac|xam|nau)\b",
@@ -255,26 +291,30 @@ def reply(
     local_query = re.sub(
         r"^(?:kiem tra|tim(?: giay)?|tu van chon|toi can|cho toi xem|so sanh|"
         r"doi sang|chuyen sang|cho toi mua|toi muon mua|muon mua|mua ngay|dat mua|"
-        r"dat hang|mua|xem)\s*",
+        r"dat hang|lay(?: cho toi)?|mua|xem)\s*",
         "",
         local_query,
     ).strip()
     if BUY.search(plain):
-        local_query = re.sub(r"^\d{1,4}\s+(?:doi|cai|san pham)\s*", "", local_query)
+        local_query = re.sub(
+            r"^(?:[0-9]{1,4}|mot|hai|ba|bon|nam)\s+(?:doi|cai|san pham)\s*",
+            "",
+            local_query,
+        )
     local_query = (
         local_query
         if local_query not in {"san pham", "giay", "", "theo kich thuoc", "giay duoi"}
         else ""
     )
-    query = text_field(args, "query", 100) or ("" if followup or slug else local_query)
+    query = "" if followup or slug else local_query
     same = not query and not slug and followup
-    size = (
-        size_match.group(1).upper() if size_match else text_field(args, "size", 16)
-    ) or (context.get("size", "") if same else "")
-    color = (
-        color_match.group(1) if color_match else text_field(args, "color", 32)
-    ) or (context.get("color", "") if same and "con mau" not in plain else "")
-    limit = args.get("max_price")
+    size = (size_match.group(1).upper() if size_match else "") or (
+        context.get("size", "") if same else ""
+    )
+    color = (color_match.group(1) if color_match else "") or (
+        context.get("color", "") if same and "con mau" not in plain else ""
+    )
+    limit = None
     budget = re.search(
         r"\b(?:duoi|toi da)\s+(\d{1,7}(?:[.,]\d{1,3})?)\s*(trieu|tr|k)\b",
         text.lower()
@@ -356,14 +396,19 @@ def reply(
         variants = cards[0]["variants"]
         if len(variants) == 1:
             next_context["variant_id"] = variants[0]["id"]
-    qty = requested_quantity(plain)
+    qty = spoken_quantity(plain)
     if qty is None and next_context.get("buy_pending") and (same or slug):
         qty = context.get("quantity")
     if qty is not None:
         next_context["quantity"] = qty
         for card in cards:
             card["requested_qty"] = next_context["quantity"]
-    filters = (f" size {size}" if size else "") + (f" màu {color}" if color else "")
+    available_color = next(
+        (row["color"] for card in cards for row in card["variants"]), ""
+    )
+    filters = (f" size {size}" if size else "") + (
+        f" màu {available_color}" if color and available_color else ""
+    )
     if len(cards) > 1:
         if any(card["variants"] for card in cards):
             answer = (
@@ -389,7 +434,9 @@ class ConversationView(APIView):
 
     def get(self, request: Request) -> Response:
         config = AssistantSettings.objects.first() or AssistantSettings()
-        return Response({**snapshot(owned(request)), **settings_data(config)})
+        return Response(
+            {**snapshot(owned(request), customer_view=True), **settings_data(config)}
+        )
 
     def post(self, request: Request) -> Response:
         form = TurnSerializer(data=request.data)
@@ -406,7 +453,7 @@ class ConversationView(APIView):
                 },
                 status=201,
             )
-        if not data.get("text") and not data.get("product"):
+        if not any(data.get(key) for key in ("text", "product", "variant_id")):
             return Response({"detail": "Nhập câu hỏi hoặc chọn sản phẩm."}, status=400)
         conversation = owned(request) or Conversation.objects.create(
             owner=owner(request)
@@ -415,20 +462,84 @@ class ConversationView(APIView):
         incoming = data.get("text", "")
         plain = normalize(incoming)
         previous = conversation.context
-        in_checkout = bool(previous.get("checkout")) and not data.get("product")
-        start_with_selection = bool(
-            previous.get("variant_id")
-            and re.fullmatch(
-                r"(?:mua ngay|dat hang|dat mua|muon mua|toi muon mua|cho toi mua|"
-                r"(?:lay|mua)(?: cho toi)? \d+(?: doi)?)",
+        draft = previous.get("checkout", {})
+        in_checkout = bool(draft) and not data.get("product")
+        confirmation = data.get("checkout_confirmation")
+        if confirmation and (
+            plain not in CONFIRM
+            or data.get("product")
+            or (
+                draft
+                and (
+                    draft.get("stage") != "confirm"
+                    or draft.get("key") != str(confirmation)
+                )
+            )
+        ):
+            return Response(
+                {"detail": "Báo giá đã thay đổi. Hãy xem lại trước khi xác nhận."},
+                status=409,
+            )
+        purchase = bool(PURCHASE.fullmatch(plain)) or bool(
+            re.fullmatch(r"(?:lay cho toi|mua) (?:[0-9]+) (?:doi|cai|san pham)", plain)
+        )
+        cart = bool(CART.fullmatch(plain))
+        online = not incoming.endswith("?") and bool(
+            re.match(
+                r"^(?:(?:toi muon|muon|chon|dung|tra bang) )?"
+                r"(?:thanh toan online|vnpay|chuyen khoan)\b",
                 plain,
             )
         )
-        automatic = not conversation.support_requested and (
-            in_checkout or start_with_selection or plain in CONFIRM
+        selected_size = SIZE.search(plain)
+        selected_color = COLOR.search(plain)
+        quantity = data.get("quantity", spoken_quantity(plain))
+        extra = quantity is not None and bool(
+            re.fullmatch(r"(?:cho toi )?them .+ nua", plain)
         )
+        if extra:
+            quantity = (previous.get("quantity") or 1) + quantity
+        selection_only = bool(
+            data.get("variant_id")
+            or (
+                previous.get("slug")
+                and (
+                    (
+                        SELECTION.match(plain)
+                        and (selected_size or selected_color)
+                        and not incoming.endswith("?")
+                    )
+                    or extra
+                    or (
+                        quantity is not None and plain.startswith(("lay ", "so luong "))
+                    )
+                )
+            )
+        )
+        if (
+            in_checkout
+            and draft.get("stage") == "confirm"
+            and plain
+            in {
+                "dat luon",
+                "dat luon di",
+                "dat hang di",
+                "len don cho toi",
+            }
+        ):
+            incoming = "Xác nhận đặt hàng"
+            plain = normalize(incoming)
+        checkout_input = in_checkout and not cart and not selection_only and not online
+        automatic = not conversation.support_requested and (
+            checkout_input or plain in CONFIRM
+        )
+        local_selection = not conversation.support_requested and (
+            selection_only or purchase or cart or (online and previous.get("slug"))
+        )
+        action = ""
+        cart_changed = False
         cards: list[dict[str, Any]]
-        if automatic:
+        if automatic or local_selection:
             text, cards, context, support, unresolved = (
                 "",
                 [],
@@ -437,11 +548,83 @@ class ConversationView(APIView):
                 False,
             )
         else:
-            text, cards, context, support, unresolved = reply(
-                request, config, data, previous, conversation.support_requested
+            provider_text = re.sub(
+                r"(?:giao (?:về |đến )?)?(?:địa chỉ mặc định|dia chi mac dinh)",
+                "",
+                incoming,
+                flags=re.I,
+            ).strip(" ,.")
+            private = (
+                redact(incoming) != incoming
+                or ADDRESS_FIELD.search(incoming)
+                or ORDER_NUMBER.search(incoming)
+                or any(
+                    word in normalize(provider_text)
+                    for word in (
+                        "dia chi",
+                        "so dien thoai",
+                        "nguoi nhan",
+                        "ho ten",
+                        "ma otp",
+                        "mat khau",
+                        "gap nhan vien",
+                        "lien he nhan vien",
+                        "gap tu van vien",
+                    )
+                )
             )
+            result = (
+                assistant_turn(provider_text, previous, config.policies, customer)
+                if data["use_ai"]
+                and provider_text
+                and not data.get("product")
+                and not conversation.support_requested
+                and not private
+                else None
+            )
+            if result is None:
+                text, cards, context, support, unresolved = reply(
+                    request, config, data, previous, conversation.support_requested
+                )
+                if cards and spoken_quantity(plain) is not None and BUY.search(plain):
+                    context["checkout_requested"] = True
+                    if not context.get("variant_id"):
+                        context["pending_checkout"] = True
+                if not support and CART_REQUEST.search(plain) and not cart:
+                    text, cards = (
+                        "Bạn chọn mẫu, màu và size cần thêm vào giỏ nhé.",
+                        [],
+                    )
+                    context = dict(previous)
+                if not support:
+                    if context.get("slug") == previous.get("slug"):
+                        context = {**previous, **context}
+                    elif not context.get("slug"):
+                        context = {
+                            **previous,
+                            **{
+                                key: value
+                                for key, value in context.items()
+                                if key not in FIELDS
+                            },
+                        }
+                    for key in ("ai_history", "ai_products"):
+                        if key in previous:
+                            context.setdefault(key, previous[key])
+            else:
+                text, cards, context, action = result
+                support, unresolved = False, False
+        agent_cart = context.pop("cart_requested", False)
+        if agent_cart and CART_REQUEST.search(plain):
+            cart = True
+        ready = bool(
+            context.pop("checkout_requested", False)
+            and context.get("variant_id")
+            and not cart
+            and not online
+        )
         with transaction.atomic():
-            if customer and (automatic or context.get("buy_pending")):
+            if customer and (automatic or local_selection or ready):
                 User.objects.select_for_update().only("pk").get(pk=customer.pk)
             locked = Conversation.objects.select_for_update().get(pk=conversation.pk)
             if locked.revision != conversation.revision:
@@ -449,11 +632,84 @@ class ConversationView(APIView):
                     {"detail": "Hội thoại vừa cập nhật. Hãy gửi lại câu hỏi."},
                     status=409,
                 )
-            ready = context.get("buy_pending") and context.get("variant_id")
-            if automatic or ready:
+            if (local_selection or cart or online) and not automatic:
+                variant = apply_selection(
+                    context,
+                    slug=data.get("product", ""),
+                    color=selected_color[1] if selected_color else "",
+                    size=selected_size[1] if selected_size else "",
+                    quantity=quantity,
+                    variant_id=str(data.get("variant_id", "")),
+                )
+                if data.get("variant_id") and not variant:
+                    return Response(
+                        {"detail": "Biến thể không thuộc sản phẩm này."}, status=400
+                    )
+                text = selection_text(context, variant)
+                changed = any(context.get(key) != previous.get(key) for key in FIELDS)
+                if changed:
+                    context.pop("last_order", None)
+                    if draft and draft.get("stage") in {"confirm", "requote"}:
+                        context["checkout"] = {
+                            **draft,
+                            "stage": "requote",
+                            "quantity": context.get("quantity", 1),
+                        }
+                        automatic = True
+                if online and not cart:
+                    automatic = False
+                    if variant is not None:
+                        context.pop("checkout", None)
+                        action = "online_checkout"
+                        text = (
+                            "Bạn kiểm tra địa chỉ và chọn phương thức thanh toán "
+                            "trên trang thanh toán. Tôi chưa tạo đơn."
+                        )
+                elif cart:
+                    automatic = False
+                    if customer is None:
+                        text, action = (
+                            "Bạn đăng nhập để thêm sản phẩm vào giỏ từ tin nhắn nhé.",
+                            "login",
+                        )
+                    elif variant:
+                        count = context.get("quantity", 1)
+                        if not 1 <= count <= 9999:
+                            text = "Số lượng phải là số nguyên dương."
+                        else:
+                            response = CartItemListView.add_item(
+                                customer, variant.pk, count
+                            )
+                            if response.status_code in (200, 201):
+                                cart_changed = True
+                                context["cart_id"] = str(customer.cart.pk)
+                                text = (
+                                    f"Đã thêm {count} × {variant.product.name} · "
+                                    f"{variant.color} / {variant.size} vào giỏ hàng."
+                                )
+                                action = "cart"
+                            else:
+                                text = response.data["error"]["message"]
+                elif (
+                    variant
+                    and (purchase or context.get("pending_checkout"))
+                    and not context.get("last_order")
+                ):
+                    context.pop("pending_checkout", None)
+                    automatic = True
+                elif selection_only and draft and not variant:
+                    context.pop("checkout", None)
+                elif purchase and not variant:
+                    context["pending_checkout"] = True
+                elif purchase and context.get("last_order"):
+                    text = f"Đơn {context['last_order']} đã được ghi nhận."
+            elif context.get("slug") and not automatic and not support:
+                apply_selection(context)
+            if automatic or (ready and not local_selection):
                 if customer is None:
                     text = "Bạn đăng nhập để tôi tiếp tục đặt đơn COD cho bạn nhé."
-                elif not in_checkout and plain in CONFIRM and not start_with_selection:
+                    action = "login"
+                elif not in_checkout and plain in CONFIRM:
                     last = previous.get("last_order")
                     text = (
                         f"Đơn {last} đã được ghi nhận. "
@@ -471,16 +727,19 @@ class ConversationView(APIView):
                 "phone",
                 "street",
             }
-            private_input = private_input or (
-                in_checkout and plain.startswith("ghi chu")
+            private_input = (
+                private_input
+                or bool(ADDRESS_FIELD.search(incoming))
+                or (in_checkout and plain.startswith(("ghi chu", "dia chi")))
             )
+            chosen_name = context.get("name", data.get("product", ""))
             Message.objects.create(
                 conversation=locked,
                 role="customer",
                 text=(
                     "[Đã cung cấp thông tin giao hàng]"
                     if private_input
-                    else redact(incoming or f"Chọn sản phẩm {data['product']}")
+                    else redact(incoming or f"Chọn sản phẩm {chosen_name}")
                 ),
             )
             Message.objects.create(
@@ -490,13 +749,21 @@ class ConversationView(APIView):
                 cards=cards,
                 unresolved=unresolved,
             )
+            if action:
+                Message.objects.create(conversation=locked, role="action", text=action)
             locked.context = context
             locked.support_requested = support
             locked.revision += 1
             locked.save(
                 update_fields=["context", "support_requested", "revision", "updated_at"]
             )
-        return Response({**snapshot(locked), **settings_data(config)})
+        return Response(
+            {
+                **snapshot(locked, customer_view=True),
+                **settings_data(config),
+                "cart_changed": cart_changed,
+            }
+        )
 
     def get_throttles(self) -> list[BaseThrottle]:
         return [AssistantThrottle()] if self.request.method == "POST" else []

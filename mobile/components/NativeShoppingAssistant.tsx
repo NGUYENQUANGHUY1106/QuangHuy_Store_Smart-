@@ -35,6 +35,24 @@ type Selection = {
   variant: AssistantVariant
   quantity: number
 }
+const customerPages: Record<string, { path: string; label: string }> = {
+  cart: { path: '/cart', label: 'Mở giỏ hàng' },
+  orders: { path: '/account/orders', label: 'Đơn hàng của tôi' },
+  search: { path: '/search', label: 'Tìm sản phẩm' },
+  size_guide: { path: '/size-guide', label: 'Hướng dẫn chọn size' },
+  support: { path: '/support', label: 'Mở trang hỗ trợ' },
+  login: { path: '/login', label: 'Đăng nhập' },
+}
+
+type CartLine = {
+  id: string
+  product_name: string
+  color: string
+  size: string
+  qty: number
+  stock_qty: number
+}
+
 type Quote = {
   subtotal: string
   discount: string
@@ -62,7 +80,9 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
   const [message, setMessage] = useState('')
   const [useAi, setUseAi] = useState(false)
   const [selection, setSelection] = useState<Selection>()
+  const [cart, setCart] = useState<CartLine[]>()
   const [busy, setBusy] = useState(false)
+  const [busyLabel, setBusyLabel] = useState('Trợ lý đang xử lý…')
   const [error, setError] = useState('')
   const pending = useRef(false)
   const id = useRef<string | null>(null)
@@ -126,7 +146,25 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
     }
   }
 
-  function turn(body: { text?: string; product?: string; new?: boolean }) {
+  function turn(body: {
+    text?: string
+    product?: string
+    new?: boolean
+    checkout_confirmation?: string
+    variant_id?: string
+    quantity?: number
+  }) {
+    const words = body.text?.trim().toLocaleLowerCase('vi') ?? ''
+    setBusyLabel(
+      body.checkout_confirmation ||
+        /^(xác nhận|lên đơn|đặt luôn|mua ngay)/.test(words)
+        ? 'Đang xử lý đơn hàng…'
+        : /^(thêm|bỏ).*(giỏ)/.test(words)
+          ? 'Đang thêm vào giỏ hàng…'
+          : body.variant_id || /(?:màu|size|tồn kho)/.test(words)
+            ? 'Đang kiểm tra biến thể và tồn kho…'
+            : 'Trợ lý đang xử lý…',
+    )
     void act(async () => {
       const next = await assistantApi<AssistantThread>('/shopping-assistant', {
         ...body,
@@ -135,9 +173,15 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
       })
       id.current = next.id
       setThread(next)
+      if (next.cart_changed && cart) await refreshCart()
       if (body.text === message.trim()) setMessage('')
       if (body.new) setSelection(undefined)
     })
+  }
+
+  async function refreshCart() {
+    const result = await assistantApi<{ items: CartLine[] }>('/cart')
+    setCart(result.items)
   }
 
   function begin(next: Selection) {
@@ -195,69 +239,256 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
                     onPress={() => turn({ text: item })}
                   />
                 ))}
-              {thread?.messages.map((item) => (
-                <View key={item.id} style={styles.box}>
-                  <Text style={styles.copy}>
-                    {item.role === 'order'
-                      ? `Đặt hàng thành công! Mã đơn ${item.text}`
-                      : `${item.role === 'staff' ? 'Nhân viên: ' : item.role === 'customer' ? 'Bạn: ' : ''}${item.text}`}
-                  </Text>
-                  {item.role === 'order' && (
-                    <Action
-                      label="Theo dõi đơn hàng"
-                      secondary
-                      onPress={() => {
-                        setOpen(false)
-                        router.navigate(
-                          storeRoute(
-                            `/account/orders/${encodeURIComponent(item.text)}`,
-                          ),
-                        )
-                      }}
-                    />
-                  )}
-                  {!!item.cards.length && (
-                    <ScrollView
-                      horizontal
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={local.cards}
-                    >
-                      {item.cards.map((card) => (
-                        <NativeAssistantCard
-                          key={card.id}
-                          card={card}
-                          onSelect={
-                            item.cards.length > 1
-                              ? () => turn({ product: card.slug })
-                              : undefined
-                          }
-                          onBuy={begin}
-                          onAdd={(next) => {
-                            if (!user) {
-                              setShowLogin(true)
-                              return
-                            }
-                            void act(async () => {
-                              await assistantApi('/cart/items', {
-                                variant_id: next.variant.id,
-                                qty: next.quantity,
-                              })
-                              setError('Đã thêm vào giỏ hàng.')
-                            })
-                          }}
-                          onDetails={() => {
+              {thread?.messages.map((item) => {
+                if (item.role === 'action') {
+                  const selected = thread.selection
+                  if (
+                    item.text === 'online_checkout' &&
+                    selected?.slug &&
+                    selected.variant_id
+                  ) {
+                    const params = new URLSearchParams({
+                      product: selected.slug,
+                      variant: selected.variant_id,
+                      qty: String(selected.quantity ?? 1),
+                    })
+                    return (
+                      <Action
+                        key={item.id}
+                        label="Đến trang thanh toán"
+                        onPress={() => {
+                          setOpen(false)
+                          router.navigate(storeRoute(`/checkout?${params}`))
+                        }}
+                      />
+                    )
+                  }
+                  const page = customerPages[item.text]
+                  return (
+                    page && (
+                      <Action
+                        key={item.id}
+                        label={page.label}
+                        secondary
+                        onPress={() => {
+                          if (page.path === '/cart' && user) {
+                            void act(refreshCart)
+                          } else {
                             setOpen(false)
-                            router.navigate({
-                              pathname: '/products/[slug]',
-                              params: { slug: card.slug },
-                            })
-                          }}
-                        />
-                      ))}
-                    </ScrollView>
+                            router.navigate(storeRoute(page.path))
+                          }
+                        }}
+                      />
+                    )
+                  )
+                }
+                return (
+                  <View key={item.id} style={styles.box}>
+                    <Text style={styles.copy}>
+                      {item.role === 'order'
+                        ? `Đặt hàng thành công! Mã đơn ${item.text}`
+                        : item.role === 'assistant'
+                          ? item.text
+                              .split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)
+                              .map((part, index) =>
+                                part.startsWith('**') &&
+                                part.endsWith('**') &&
+                                part.length > 4 ? (
+                                  <Text key={index} style={styles.heading}>
+                                    {part.slice(2, -2)}
+                                  </Text>
+                                ) : part.startsWith('`') &&
+                                  part.endsWith('`') &&
+                                  part.length > 2 ? (
+                                  part.slice(1, -1)
+                                ) : (
+                                  part
+                                ),
+                              )
+                          : `${item.role === 'staff' ? 'Nhân viên: ' : item.role === 'customer' ? 'Bạn: ' : ''}${item.text}`}
+                    </Text>
+                    {item.role === 'order' && (
+                      <Action
+                        label="Theo dõi đơn hàng"
+                        secondary
+                        onPress={() => {
+                          setOpen(false)
+                          router.navigate(
+                            storeRoute(
+                              `/account/orders/${encodeURIComponent(item.text)}`,
+                            ),
+                          )
+                        }}
+                      />
+                    )}
+                    {!!item.cards.length && (
+                      <ScrollView
+                        horizontal
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerStyle={local.cards}
+                      >
+                        {item.cards.map((card) => (
+                          <NativeAssistantCard
+                            key={`${card.id}:${thread.selection?.variant_id ?? ''}:${thread.selection?.quantity ?? ''}`}
+                            card={
+                              thread.selection_card?.slug === card.slug
+                                ? thread.selection_card
+                                : card
+                            }
+                            selected={
+                              thread.selection?.slug === card.slug
+                                ? thread.selection
+                                : undefined
+                            }
+                            onVariant={(variant_id, quantity) =>
+                              turn({ product: card.slug, variant_id, quantity })
+                            }
+                            onSelect={
+                              item.cards.length > 1
+                                ? () => turn({ product: card.slug })
+                                : undefined
+                            }
+                            onBuy={begin}
+                            onAdd={(next) => {
+                              if (!user) {
+                                setShowLogin(true)
+                                return
+                              }
+                              void act(async () => {
+                                await assistantApi('/cart/items', {
+                                  variant_id: next.variant.id,
+                                  qty: next.quantity,
+                                })
+                                if (cart) await refreshCart()
+                                setError('Đã thêm vào giỏ hàng.')
+                              })
+                            }}
+                            onDetails={() => {
+                              setOpen(false)
+                              router.navigate({
+                                pathname: '/products/[slug]',
+                                params: { slug: card.slug },
+                              })
+                            }}
+                          />
+                        ))}
+                      </ScrollView>
+                    )}
+                  </View>
+                )
+              })}
+              {thread?.shipping_choices?.map(
+                ({ number, recipient, street }) => (
+                  <Action
+                    key={number}
+                    label={`${number}. ${recipient} · ${street}`}
+                    disabled={busy}
+                    onPress={() => turn({ text: String(number) })}
+                  />
+                ),
+              )}
+              {thread?.checkout_preview && !selection && (
+                <View style={styles.box}>
+                  <Text style={styles.heading}>Xem trước đơn COD</Text>
+                  {thread.checkout_preview.street && (
+                    <Text style={styles.copy}>
+                      Giao cho {thread.checkout_preview.recipient} ·{' '}
+                      {thread.checkout_preview.street} · •••
+                      {thread.checkout_preview.phone_suffix}
+                    </Text>
                   )}
+                  <Text style={styles.copy}>
+                    {thread.checkout_preview.product} ·{' '}
+                    {thread.checkout_preview.color} /{' '}
+                    {thread.checkout_preview.size} ×{' '}
+                    {thread.checkout_preview.quantity}
+                  </Text>
+                  <Text style={styles.copy}>
+                    Tiền hàng {formatVnd(thread.checkout_preview.subtotal)} ·
+                    Giảm {formatVnd(thread.checkout_preview.discount)}
+                  </Text>
+                  <Text style={styles.copy}>
+                    Vận chuyển {formatVnd(thread.checkout_preview.shipping)} ·
+                    Tổng {formatVnd(thread.checkout_preview.total)}
+                  </Text>
+                  <Action
+                    disabled={busy}
+                    label="Xác nhận đặt hàng"
+                    onPress={() =>
+                      turn({
+                        text: 'Xác nhận đặt hàng',
+                        checkout_confirmation:
+                          thread.checkout_preview?.confirmation,
+                      })
+                    }
+                  />
+                  <Action
+                    secondary
+                    disabled={busy}
+                    label="Đổi địa chỉ"
+                    onPress={() => turn({ text: 'Đổi địa chỉ' })}
+                  />
+                  <Action
+                    secondary
+                    disabled={busy}
+                    label="Hủy bản nháp"
+                    onPress={() => turn({ text: 'Hủy đặt hàng' })}
+                  />
                 </View>
-              ))}
+              )}
+              {cart && user && (
+                <View style={styles.box}>
+                  <Text style={styles.heading}>Giỏ hàng</Text>
+                  {cart.length === 0 && (
+                    <Text style={styles.copy}>Giỏ hàng đang trống.</Text>
+                  )}
+                  {cart.map((item) => {
+                    const change = (qty?: number) =>
+                      void act(async () => {
+                        await assistantApi(
+                          `/cart/items/${encodeURIComponent(item.id)}`,
+                          qty === undefined ? undefined : { qty },
+                          undefined,
+                          qty === undefined ? 'DELETE' : 'PATCH',
+                        )
+                        await refreshCart()
+                      })
+                    return (
+                      <View key={item.id}>
+                        <Text style={styles.copy}>
+                          {item.product_name} · {item.color} / {item.size} ×{' '}
+                          {item.qty}
+                        </Text>
+                        <View style={local.row}>
+                          <Action
+                            secondary
+                            label="Giảm"
+                            disabled={busy || item.qty <= 1}
+                            onPress={() => change(item.qty - 1)}
+                          />
+                          <Action
+                            secondary
+                            label="Tăng"
+                            disabled={busy || item.qty >= item.stock_qty}
+                            onPress={() => change(item.qty + 1)}
+                          />
+                          <Action
+                            secondary
+                            label="Xóa"
+                            disabled={busy}
+                            onPress={() => change()}
+                          />
+                        </View>
+                      </View>
+                    )
+                  })}
+                  <Action
+                    secondary
+                    label="Đóng giỏ hàng"
+                    onPress={() => setCart(undefined)}
+                  />
+                </View>
+              )}
               {showLogin && !user && (
                 <View style={styles.box}>
                   <Text style={styles.heading}>
@@ -314,7 +545,7 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
               {busy && (
                 <ActivityIndicator
                   color={colors.accent}
-                  accessibilityLabel="Đang xử lý"
+                  accessibilityLabel={busyLabel}
                 />
               )}
             </ScrollView>
@@ -328,7 +559,7 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
             )}
             <View style={local.row}>
               <Text style={[styles.copy, local.fill]}>
-                Dùng Gemini cho câu hỏi sản phẩm
+                Dùng Gemini để hiểu yêu cầu và tư vấn
               </Text>
               <Switch
                 value={useAi}
@@ -337,6 +568,15 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
               />
             </View>
             <View style={local.toolbar}>
+              <Action
+                secondary
+                label="Giỏ hàng"
+                disabled={busy}
+                onPress={() => {
+                  if (user) void act(refreshCart)
+                  else setShowLogin(true)
+                }}
+              />
               <Action
                 label="Hội thoại mới"
                 secondary
@@ -364,6 +604,7 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
                           id.current = null
                           setThread(undefined)
                           setUser(undefined)
+                          setCart(undefined)
                           setSelection(undefined)
                         }
                       })
@@ -403,15 +644,27 @@ function NativeAssistantCard({
   onAdd,
   onBuy,
   onDetails,
+  selected,
+  onVariant,
 }: {
   card: AssistantCard
   onSelect?: () => void
   onAdd: (value: Selection) => void
   onBuy: (value: Selection) => void
   onDetails: () => void
+  selected?: AssistantThread['selection']
+  onVariant: (id: string, quantity?: number) => void
 }) {
-  const [id, setId] = useState(card.variants[0]?.id)
-  const [qty, setQty] = useState(String(card.requested_qty ?? 1))
+  const [id, setId] = useState(
+    card.variants.some((item) => item.id === selected?.variant_id)
+      ? selected?.variant_id
+      : card.variants.length === 1
+        ? card.variants[0].id
+        : undefined,
+  )
+  const [qty, setQty] = useState(
+    String(selected?.quantity ?? card.requested_qty ?? 1),
+  )
   const variant = card.variants.find((item) => item.id === id)
   const count = Number(qty)
   const selection =
@@ -430,17 +683,25 @@ function NativeAssistantCard({
       <Text style={styles.heading}>{card.name}</Text>
       {onSelect ? (
         <Action label="Chọn mẫu này" onPress={onSelect} />
-      ) : variant ? (
+      ) : card.variants.length ? (
         <>
-          <Text style={styles.copy}>
-            {formatVnd(variant.unit_price)} · Còn {variant.stock_qty}
-          </Text>
+          {variant && (
+            <Text style={styles.copy}>
+              {formatVnd(variant.unit_price)} · Còn {variant.stock_qty}
+            </Text>
+          )}
           <View style={styles.wrap}>
             {card.variants.map((item) => (
               <Choice
                 key={item.id}
                 label={`${item.color} / ${item.size}`}
-                onPress={() => setId(item.id)}
+                onPress={() => {
+                  setId(item.id)
+                  onVariant(
+                    item.id,
+                    Number.isInteger(count) && count > 0 ? count : undefined,
+                  )
+                }}
                 selected={id === item.id}
               />
             ))}
@@ -449,6 +710,10 @@ function NativeAssistantCard({
             label="Số lượng"
             value={qty}
             edit={setQty}
+            onBlur={() => {
+              if (selection && selected?.quantity !== count)
+                onVariant(selection.variant.id, count)
+            }}
             keyboard="number-pad"
           />
           <Action
@@ -481,12 +746,14 @@ function NativeField({
   edit,
   keyboard,
   password,
+  onBlur,
 }: {
   label: string
   value: string
   edit: (value: string) => void
   keyboard?: 'email-address' | 'number-pad' | 'phone-pad'
   password?: boolean
+  onBlur?: () => void
 }) {
   return (
     <View>
@@ -498,6 +765,7 @@ function NativeField({
         onChangeText={edit}
         keyboardType={keyboard}
         secureTextEntry={password}
+        onBlur={onBlur}
         autoCapitalize={
           keyboard === 'email-address' || password ? 'none' : 'sentences'
         }
