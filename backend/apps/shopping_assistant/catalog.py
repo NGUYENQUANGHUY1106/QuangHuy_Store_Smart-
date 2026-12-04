@@ -4,7 +4,7 @@ from difflib import SequenceMatcher
 from typing import Any
 from uuid import UUID
 
-from django.db.models import Min, Prefetch, Q
+from django.db.models import Exists, Min, OuterRef, Prefetch, Q
 
 from apps.catalog.images import prefetch_thumbnails, product_thumbnail
 from apps.catalog.models import Product, ProductVariant
@@ -22,21 +22,29 @@ def normalize(value: str) -> str:
     )
 
 
-def text_field(data: dict[str, Any], key: str, length: int) -> str:
-    value = data.get(key)
-    return value.strip()[:length] if isinstance(value, str) else ""
-
-
 def search_cards(
     query: str, size: str, color: str, max_price: int | None, slug: str = ""
 ) -> list[dict[str, Any]]:
     candidates = Product.objects.filter(status=Product.Status.PUBLISHED)
+    if not slug and (max_price or not query):
+        matching = ProductVariant.objects.filter(
+            product_id=OuterRef("pk"), is_active=True
+        )
+        if size:
+            matching = matching.filter(size__iexact=size)
+        if max_price:
+            matching = matching.filter(unit_price__lte=max_price)
+        if not query:
+            matching = matching.filter(inventory__stock_qty__gt=0)
+        filtered_candidates = candidates.filter(Exists(matching))
+    else:
+        filtered_candidates = candidates
     if slug:
         ids = list(candidates.filter(slug=slug).values_list("pk", flat=True))
     elif query:
         tokens = normalize(query).split()
         ranked: list[tuple[float, UUID]] = []
-        for pk, name, brand, category in candidates.values_list(
+        for pk, name, brand, category in filtered_candidates.values_list(
             "pk", "name", "brand__name", "category__name"
         ).iterator():
             title = normalize(f"{name} {brand} {category}").split()
@@ -56,16 +64,13 @@ def search_cards(
             ]
             if scores and min(scores) >= 0.74:
                 ranked.append((sum(scores) / len(scores), pk))
-        ids = [pk for _, pk in sorted(ranked, key=lambda item: (-item[0], item[1]))[:8]]
+        ids = [
+            pk for _, pk in sorted(ranked, key=lambda item: (-item[0], item[1]))[:60]
+        ]
     else:
-        subset = candidates.filter(
-            variants__is_active=True, variants__inventory__stock_qty__gt=0
+        ids = list(
+            filtered_candidates.order_by("name").values_list("pk", flat=True)[:60]
         )
-        if size:
-            subset = subset.filter(variants__size__iexact=size)
-        if max_price:
-            subset = subset.filter(variants__unit_price__lte=max_price)
-        ids = list(subset.order_by("name").values_list("pk", flat=True).distinct()[:8])
     rows = (
         candidates.filter(pk__in=ids)
         .select_related("brand")
@@ -100,7 +105,7 @@ def search_cards(
             and (not max_price or variant.unit_price <= max_price)
         ]
         available = [variant for variant in variants if variant["stock_qty"] > 0]
-        if not query and not slug and not available:
+        if not slug and not available and (not query or max_price is not None):
             continue
         cards.append(
             {
@@ -108,6 +113,7 @@ def search_cards(
                 "slug": product.slug,
                 "name": product.name,
                 "brand": product.brand.name,
+                "description": product.description[:500],
                 "thumbnail": product_thumbnail(product),
                 "from_price": str(product.lowest)
                 if product.lowest is not None
@@ -115,4 +121,6 @@ def search_cards(
                 "variants": available[:24],
             }
         )
+    if not slug and (size or color):
+        cards.sort(key=lambda card: not card["variants"])
     return cards[:6]

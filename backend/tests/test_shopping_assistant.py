@@ -190,7 +190,8 @@ def test_catalog_availability_questions_in_everyday_vietnamese(
     client: Client,
     catalog: ProductVariant,
 ) -> None:
-    with patch("apps.shopping_assistant.views.select_tool") as provider:
+    with patch("apps.shopping_assistant.views.assistant_turn") as provider:
+        provider.return_value = None
         for question, expected in (
             ("có vapor 16 ko", {"vapor-16-pro"}),
             ("có nike không", {"vapor-16-pro", "phantom-gx-pro"}),
@@ -206,7 +207,7 @@ def test_catalog_availability_questions_in_everyday_vietnamese(
             assert {
                 item["slug"] for item in response.json()["messages"][-1]["cards"]
             } == expected
-        provider.assert_not_called()
+        assert provider.call_count == 4
     InventoryBalance.objects.filter(variant=catalog).update(stock_qty=0)
     answer = turn(client, "có vapor 16 size 43 không")["messages"][-1]
     assert answer["cards"][0]["slug"] == "vapor-16-pro"
@@ -359,3 +360,239 @@ def test_assistant_cod_is_atomic_and_replay_safe(
         "Không tìm thấy"
         in turn(client, order.number, **auth_headers(outsider))["messages"][-1]["text"]
     )
+
+
+def gemini_response(*parts: dict[str, Any]) -> Any:
+    from unittest.mock import Mock
+
+    response = Mock()
+    response.json.return_value = {
+        "candidates": [{"content": {"role": "model", "parts": parts}}]
+    }
+    return response
+
+
+def test_gemini_multi_tool_and_ordered_memory(
+    client: Client, catalog: ProductVariant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SHOP_ASSISTANT_GEMINI_KEY", "test-key")
+    monkeypatch.setenv("SHOP_ASSISTANT_GEMINI_MODEL", "test-model")
+    call = {"name": "search_catalog", "args": {"query": "vapor 16 size 43"}}
+    with patch(
+        "apps.shopping_assistant.provider.requests.post",
+        side_effect=[
+            gemini_response(
+                {"functionCall": call, "thoughtSignature": "retain-me"},
+                {
+                    "functionCall": {
+                        "name": "search_catalog",
+                        "args": {"query": "phantom gx"},
+                    }
+                },
+            ),
+            gemini_response({"text": "Hai mẫu có trong danh sách."}),
+            gemini_response({"text": "Bạn muốn thử mẫu Phantom GX?"}),
+        ],
+    ) as provider:
+        data = client.post(
+            "/shopping-assistant",
+            {"text": "So sanh hai mau giay", "use_ai": True},
+            content_type="application/json",
+        ).json()
+        assert [card["slug"] for card in data["messages"][-1]["cards"]] == [
+            "vapor-16-pro",
+            "phantom-gx-pro",
+        ]
+        contents = provider.call_args_list[1].kwargs["json"]["contents"]
+        assert contents[1]["parts"][0]["thoughtSignature"] == "retain-me"
+        variant = contents[2]["parts"][0]["functionResponse"]["response"]["products"][0]
+        assert variant["matching_in_stock"][0]["unit_price"] == "750000.00"
+        followup = client.post(
+            "/shopping-assistant",
+            {"text": "mau thu hai", "use_ai": True, "conversation": data["id"]},
+            content_type="application/json",
+        ).json()
+        assert "Phantom GX" in followup["messages"][-1]["text"]
+        prompt = provider.call_args.kwargs["json"]["contents"]
+        assert prompt[0]["parts"][0]["text"] == "So sanh hai mau giay"
+        assert "phantom-gx-pro" in prompt[-1]["parts"][0]["text"]
+
+
+def test_gemini_cannot_commit_order_and_checkout_stays_local(
+    client: Client, catalog: ProductVariant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SHOP_ASSISTANT_GEMINI_KEY", "test-key")
+    monkeypatch.setenv("SHOP_ASSISTANT_GEMINI_MODEL", "test-model")
+    buyer = User.objects.create_user(username="ai-customer")
+    headers = auth_headers(buyer)
+    with patch(
+        "apps.shopping_assistant.provider.requests.post",
+        side_effect=[
+            gemini_response({"functionCall": {"name": "create_order", "args": {}}}),
+            gemini_response(
+                {
+                    "functionCall": {
+                        "name": "prepare_purchase",
+                        "args": {
+                            "slug": "vapor-16-pro",
+                            "size": "43",
+                            "color": "Xanh dương",
+                            "quantity": 2,
+                        },
+                    }
+                }
+            ),
+        ],
+    ) as provider:
+        data = client.post(
+            "/shopping-assistant",
+            {"text": "Lay hai doi Vapor", "use_ai": True},
+            content_type="application/json",
+            **headers,
+        ).json()
+        assert "Tên người nhận" in data["messages"][-1]["text"]
+        assert not Order.objects.filter(user=buyer).exists()
+        thread = data["id"]
+        data = turn(
+            client,
+            "Tên: Khách thử; SĐT: 0912345678; địa chỉ: 12 Đường ABC, Hà Nội",
+            thread,
+            **headers,
+        )
+        assert data["checkout_preview"]["total"] == "1500000.00"
+        assert data["checkout_preview"]["street"].startswith("12 ")
+        assert "0912345678" not in str(data["messages"])
+        old_key = data["checkout_preview"]["confirmation"]
+        changed = turn(client, "so luong 1", thread, **headers)
+        assert changed["checkout_preview"]["total"] == "750000.00"
+        for key, status in (
+            (old_key, 409),
+            (changed["checkout_preview"]["confirmation"], 200),
+        ):
+            assert not Order.objects.filter(user=buyer).exists()
+            result = client.post(
+                "/shopping-assistant",
+                {
+                    "text": "xac nhan dat hang",
+                    "conversation": thread,
+                    "checkout_confirmation": key,
+                },
+                content_type="application/json",
+                **headers,
+            )
+            assert result.status_code == status
+        assert result.json()["checkout_preview"] is None
+        assert Order.objects.filter(user=buyer).count() == 1
+        assert provider.call_count == 2
+
+
+def test_selection_and_cart_use_same_variant_on_followups(
+    client: Client, catalog: ProductVariant
+) -> None:
+    from apps.cart.models import CartItem
+
+    buyer = User.objects.create_user(username="selected-variant-buyer")
+    headers = auth_headers(buyer)
+    black = ProductVariant.objects.get(sku="GX-43-B")
+    for color, size, sku in (("Cam", "42", "GX-42-O"), ("Đen", "42", "GX-42-B")):
+        variant = ProductVariant.objects.create(
+            product=black.product, sku=sku, size=size, color=color, unit_price=810000
+        )
+        InventoryBalance.objects.create(variant=variant, stock_qty=3)
+    black42 = ProductVariant.objects.get(sku="GX-42-B")
+    thread = turn(client, "Tôi muốn mua Nike Phantom", **headers)["id"]
+    chosen_color = turn(client, "Màu đen", thread, **headers)
+    assert chosen_color["selection"]["color"] == black.color
+    assert "variant_id" not in chosen_color["selection"]
+    selection = turn(client, "Size 42 nhé", thread, **headers)
+    assert selection["selection"]["variant_id"] == str(black42.id)
+    assert selection["selection"]["color"] == "Đen"
+    assert selection["messages"][-1]["cards"] == []
+    assert "Đã chọn" in selection["messages"][-1]["text"]
+    turn(client, "Lấy hai đôi", thread, **headers)
+    result = turn(client, "Thêm vào giỏ hàng", thread, **headers)
+    assert result["cart_changed"] is True
+    assert CartItem.objects.get(cart__user=buyer, variant=black42).qty == 2
+    rejected = turn(client, "Bỏ vào giỏ giúp tôi", thread, **headers)
+    assert rejected["cart_changed"] is False
+    assert "không đủ tồn kho" in rejected["messages"][-1]["text"]
+    changed = turn(client, "Đổi sang size 43", thread, **headers)
+    assert changed["selection"]["variant_id"] == str(black.id)
+    assert changed["selection"]["color"] == "Đen"
+    assert changed["selection"]["quantity"] == 2
+    added = turn(client, "Cho tôi thêm một đôi nữa", thread, **headers)
+    assert added["selection"]["quantity"] == 3
+
+
+def test_card_selection_default_address_and_natural_confirmation(
+    client: Client, catalog: ProductVariant
+) -> None:
+    from apps.identity.models import Address
+
+    buyer = User.objects.create_user(username="card-default-buyer")
+    Address.objects.create(
+        user=buyer,
+        receiver="Người nhận",
+        phone="0900000000",
+        street="12 Đường thử nghiệm",
+        is_default=True,
+    )
+    headers = auth_headers(buyer)
+    thread = turn(client, "Vapor 16 Pro", **headers)["id"]
+    response = client.post(
+        "/shopping-assistant",
+        {
+            "conversation": thread,
+            "product": catalog.product.slug,
+            "variant_id": str(catalog.id),
+            "quantity": 2,
+        },
+        content_type="application/json",
+        **headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["selection"]["variant_id"] == str(catalog.id)
+    preview = turn(client, "Lên đơn cho tôi", thread, **headers)["checkout_preview"]
+    assert preview["street"] == "12 Đường thử nghiệm"
+    assert preview["quantity"] == 2
+    assert preview["payment_method"] == "COD"
+    assert not Order.objects.filter(user=buyer).exists()
+    turn(client, "Đặt luôn đi", thread, **headers)
+    turn(client, "Chốt đơn", thread, **headers)
+    order = Order.objects.get(user=buyer)
+    assert order.address_snapshot["street"] == preview["street"]
+    assert str(order.total) == preview["total"]
+    assert Order.objects.filter(user=buyer).count() == 1
+
+
+def test_choose_non_default_addresses_and_online_handoff(
+    client: Client, catalog: ProductVariant
+) -> None:
+    from apps.identity.models import Address
+
+    buyer = User.objects.create_user(username="multiple-addresses-buyer")
+    outsider = User.objects.create_user(username="multiple-addresses-outsider")
+    for customer, street in (
+        (buyer, "Đường Một"),
+        (buyer, "Đường Hai"),
+        (outsider, "Riêng tư"),
+    ):
+        Address.objects.create(
+            user=customer, street=street, receiver="Khách", phone="0912345678"
+        )
+    headers = auth_headers(buyer)
+    thread = turn(client, "Vapor 16 Pro size 43 màu xanh", **headers)["id"]
+    result = turn(client, "Mua ngay", thread, **headers)
+    assert {item["street"] for item in result["shipping_choices"]} == {
+        "Đường Một",
+        "Đường Hai",
+    }
+    assert "Riêng tư" not in str(result)
+    quote = turn(client, "Chọn địa chỉ 2", thread, **headers)
+    assert (
+        quote["checkout_preview"]["street"] == result["shipping_choices"][1]["street"]
+    )
+    online = turn(client, "Tôi muốn thanh toán online", thread, **headers)
+    assert online["messages"][-1]["text"] == "online_checkout"
+    assert online["checkout_preview"] is None
+    assert not Order.objects.filter(user=buyer).exists()

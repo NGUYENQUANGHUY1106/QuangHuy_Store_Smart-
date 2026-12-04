@@ -107,6 +107,7 @@ type CartContextValue = {
   ) => Promise<void>
   updateQuantity: (sku: string, quantity: number) => Promise<void>
   removeItem: (sku: string) => Promise<void>
+  refreshCart: () => Promise<void>
   clearCart: () => void
   getItemDetails: (line: CartLine) => CartLine
 }
@@ -207,6 +208,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const refreshCart = async () => {
+    if (owner) await mutate(async () => serverLines(await mockApi.getCart()))
+  }
+
   const addItem: CartContextValue['addItem'] = async (
     product,
     variant,
@@ -276,6 +281,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     <CartContext.Provider
       value={{
         items,
+        refreshCart,
         itemCount: items.reduce((sum, line) => sum + line.quantity, 0),
         busy,
         error,

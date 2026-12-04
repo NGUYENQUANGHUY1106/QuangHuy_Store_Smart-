@@ -17,7 +17,32 @@ export type AssistantCard = {
   variants: AssistantVariant[]
   requested_qty?: number
 }
+type CheckoutPreview = {
+  confirmation: string
+  recipient?: string
+  phone_suffix?: string
+  street?: string
+  product: string
+  size: string
+  color: string
+  quantity: number
+  subtotal: string
+  discount: string
+  shipping: string
+  total: string
+}
+
 export type AssistantThread = {
+  selection_card?: AssistantCard | null
+  selection?: {
+    slug?: string
+    variant_id?: string
+    quantity?: number
+  } | null
+  shipping_choices?: { number: number; street: string; recipient: string }[]
+  cart_changed?: boolean
+
+  checkout_preview?: CheckoutPreview | null
   id: string | null
   enabled: boolean
   greeting: string
@@ -75,9 +100,10 @@ export async function assistantApi<T>(
   path: string,
   data?: object,
   headers?: Record<string, string>,
+  method = data ? 'POST' : 'GET',
 ): Promise<T> {
   const init: RequestInit = {
-    method: data ? 'POST' : 'GET',
+    method,
     body: data ? JSON.stringify(data) : undefined,
     headers,
   }

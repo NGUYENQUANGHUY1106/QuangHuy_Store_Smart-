@@ -60,7 +60,10 @@ class CartItemListView(APIView):
         serializer.is_valid(raise_exception=True)
         variant_id = serializer.validated_data["variant_id"]
         qty = serializer.validated_data["qty"]
+        return self.add_item(user, variant_id, qty)
 
+    @staticmethod
+    def add_item(user: User, variant_id: UUID, qty: int) -> Response:
         with transaction.atomic():
             cart = get_or_create_cart(user, lock=True)
             variant = (
@@ -68,7 +71,11 @@ class CartItemListView(APIView):
             )
             if variant is None:
                 raise NotFound()
-            balance = InventoryBalance.objects.select_for_update().get(variant=variant)
+            balance = (
+                InventoryBalance.objects.select_for_update()
+                .filter(variant=variant)
+                .first()
+            )
             if (
                 not variant.is_active
                 or variant.product.status != Product.Status.PUBLISHED
@@ -88,7 +95,7 @@ class CartItemListView(APIView):
                 .first()
             )
             total_qty = qty + (existing.qty if existing else 0)
-            if balance.stock_qty < total_qty:
+            if balance is None or balance.stock_qty < total_qty:
                 return Response(
                     {
                         "error": {
