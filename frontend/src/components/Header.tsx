@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Button } from './Button'
+import { BrandLogo } from './BrandLogo'
 import { ProfileAvatar } from './ReviewDetails'
 import { useCart } from '../context/CartContext'
 import { useAuth } from '../context/AuthContext'
@@ -82,8 +83,7 @@ export function Header() {
       </div>
       <div className="header-main">
         <Link className="brand" to="/" aria-label="QuangHuy Sport - Trang chủ">
-          <span>QUANGHUY</span>
-          <strong>SPORT</strong>
+          <BrandLogo />
         </Link>
 
         <nav className="desktop-nav" aria-label="Điều hướng chính">

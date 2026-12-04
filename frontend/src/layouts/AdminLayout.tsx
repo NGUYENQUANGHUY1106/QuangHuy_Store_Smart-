@@ -12,6 +12,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet } from 'react-router-dom'
+import { BrandLogo } from '../components/BrandLogo'
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProductChat } from '../context/useProductChat'
@@ -57,8 +58,7 @@ export function AdminLayout() {
           <X size={20} />
         </button>
         <div className="brand admin-brand">
-          <span>QUANGHUY</span>
-          <strong>SPORT</strong>
+          <BrandLogo />
         </div>
         <nav aria-label="Admin navigation">
           {adminNavigation.map(({ label, href, icon: Icon }) => (

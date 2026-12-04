@@ -1,5 +1,6 @@
 import { Camera, Mail, MessageCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { BrandLogo } from './BrandLogo'
 
 export function Footer() {
   return (
@@ -7,8 +8,7 @@ export function Footer() {
       <div className="footer-grid">
         <div>
           <div className="brand footer-brand">
-            <span>QUANGHUY</span>
-            <strong>SPORT</strong>
+            <BrandLogo />
           </div>
           <p>Đồ thể thao và giày bóng đá cho mọi sân chơi.</p>
           <div className="social-links">

@@ -167,19 +167,22 @@ a {
 
 .brand {
   display: inline-flex;
-  flex-direction: column;
+  align-items: center;
   width: max-content;
-  line-height: var(--leading-tight);
 }
 
-.brand span {
-  font-size: var(--type-body);
-  font-weight: var(--weight-semibold);
+.brand-mark {
+  display: block;
+  width: clamp(48px, 5vw, 60px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 50%;
 }
 
-.brand strong {
-  color: var(--color-accent-ink);
-  font-size: var(--type-h3);
+.admin-brand .brand-mark,
+.footer-brand .brand-mark {
+  width: 76px;
 }
 
 .desktop-nav {
@@ -3621,14 +3624,6 @@ input:focus-visible {
     margin: 4px 2px 24px;
   }
 
-  .admin-brand span {
-    font-size: var(--type-caption);
-  }
-
-  .admin-brand strong {
-    font-size: var(--type-ui);
-  }
-
   .admin-sidebar nav a,
   .admin-logout {
     justify-content: center;
@@ -4002,10 +3997,6 @@ input:focus-visible {
   .article-detail {
     padding: 24px 16px;
   }
-}
-
-.brand.admin-brand strong {
-  color: var(--color-primary);
 }
 
 .product-card h3,
