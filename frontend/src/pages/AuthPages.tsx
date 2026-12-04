@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { Button } from '../components/Button'
+import { BrandLogo } from '../components/BrandLogo'
 import { isMobileShell, mobileAccountReturn } from '../utils/mobileShell'
 
 export function LoginPage() {
@@ -69,7 +70,7 @@ export function LoginPage() {
   return (
     <div className="auth-page">
       <section className="auth-visual">
-        <p className="eyebrow">QUANGHUY SPORT</p>
+        <BrandLogo />
         <h1>
           Chào mừng
           <br />
@@ -193,7 +194,7 @@ export function RegisterPage() {
             : undefined
         }
       >
-        <p className="eyebrow">QUANGHUY SPORT</p>
+        <BrandLogo />
         <h1>
           Tạo tài khoản
           <br />

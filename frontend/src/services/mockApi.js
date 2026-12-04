@@ -174,6 +174,23 @@ function mapCatalogProduct(summary, detail) {
 }
 
 export const mockApi = {
+  assistant(conversation = '', method = 'GET', data) {
+    return fetchJson('/shopping-assistant', {
+      method,
+      headers: authHeaders({
+        ...(data ? { 'Content-Type': 'application/json' } : {}),
+        ...(conversation ? { 'X-Assistant-Conversation': conversation } : {}),
+      }),
+      body: data ? JSON.stringify(data) : undefined,
+    })
+  },
+  adminAssistant(path = '', method = 'GET', data) {
+    return fetchJson(`/admin/shopping-assistant${path}`, {
+      method,
+      headers: authHeaders(data ? { 'Content-Type': 'application/json' } : {}),
+      body: data ? JSON.stringify(data) : undefined,
+    })
+  },
   async getInventoryBalances() {
     return fetchJson('/admin/inventory/balances', { headers: authHeaders() })
   },

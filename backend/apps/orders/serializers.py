@@ -17,6 +17,7 @@ class CheckoutAddressSerializer(serializers.Serializer[dict[str, Any]]):
     phone = serializers.CharField(max_length=20)
     street = serializers.CharField(max_length=255)
     email = serializers.EmailField(required=False)
+    note = serializers.CharField(max_length=400, required=False, allow_blank=True)
     area = serializers.DictField(
         child=serializers.CharField(max_length=100), required=False
     )

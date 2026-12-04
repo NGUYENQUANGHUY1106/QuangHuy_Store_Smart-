@@ -405,6 +405,13 @@ export function OrderDetailPage() {
           <dt>Địa chỉ giao hàng</dt>
           <dd>{order.shippingAddress ?? 'Địa chỉ mẫu'}</dd>
         </div>
+        {typeof apiOrder?.address_snapshot?.note === 'string' &&
+          apiOrder.address_snapshot.note && (
+            <div>
+              <dt>Ghi chú giao hàng</dt>
+              <dd>{apiOrder.address_snapshot.note}</dd>
+            </div>
+          )}
         <div className="summary-total">
           <dt>Tổng cộng</dt>
           <dd>{formatVnd(order.total)}</dd>

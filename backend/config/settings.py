@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "apps.inventory",
     "apps.analytics",
     "apps.reviews",
+    "apps.shopping_assistant",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -107,7 +108,7 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "user_id",
 }
 CORS_ALLOW_ALL_ORIGINS = False
-CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-assistant-conversation")
 CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ALLOWED_ORIGINS")
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 PRODUCT_CHAT_ORIGINS = env_list("PRODUCT_CHAT_ORIGINS") or CORS_ALLOWED_ORIGINS

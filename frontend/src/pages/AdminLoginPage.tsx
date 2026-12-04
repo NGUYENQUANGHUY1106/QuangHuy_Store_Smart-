@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/Button'
+import { BrandLogo } from '../components/BrandLogo'
 import { useAuth } from '../context/AuthContext'
 
 export function AdminLoginPage() {
@@ -39,8 +40,7 @@ export function AdminLoginPage() {
     <div className="admin-login-page">
       <form className="admin-login-card" onSubmit={submit}>
         <div className="brand admin-brand">
-          <span>QUANGHUY</span>
-          <strong>SPORT</strong>
+          <BrandLogo />
         </div>
         <p className="admin-eyebrow">Cổng quản trị</p>
         <h1>Đăng nhập quản trị</h1>

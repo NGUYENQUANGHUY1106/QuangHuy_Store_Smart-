@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Bot,
   MessageSquare,
   MessagesSquare,
   Package,
@@ -12,6 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet } from 'react-router-dom'
+import { BrandLogo } from '../components/BrandLogo'
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useProductChat } from '../context/useProductChat'
@@ -26,6 +28,7 @@ const adminNavigation = [
   { label: 'Voucher', href: '/admin/vouchers', icon: Package },
   { label: 'Đánh giá', href: '/admin/reviews', icon: MessageSquare },
   { label: 'Tin nhắn', href: '/admin/messages', icon: MessagesSquare },
+  { label: 'Trợ lý mua sắm', href: '/admin/shopping-assistant', icon: Bot },
   { label: 'Cài đặt', href: '/admin/settings', icon: Warehouse },
 ]
 
@@ -57,8 +60,7 @@ export function AdminLayout() {
           <X size={20} />
         </button>
         <div className="brand admin-brand">
-          <span>QUANGHUY</span>
-          <strong>SPORT</strong>
+          <BrandLogo />
         </div>
         <nav aria-label="Admin navigation">
           {adminNavigation.map(({ label, href, icon: Icon }) => (
