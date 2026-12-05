@@ -45,6 +45,8 @@ Không đồng nghĩa các nhánh độc lập phải được làm bởi nhiề
 
 Sau P0, chủ dự án giao QHS-035.3 cập nhật danh tính đánh giá, QHS-008.1 avatar hồ sơ và QHS-039 chat giữa khách với cửa hàng. QHS-039 phụ thuộc xác thực, danh mục công khai và avatar hồ sơ; phạm vi nghiệm thu hiện tại là một tiến trình ASGI local. [Cấu hình và giới hạn](06_Deployment/Product_Chat.md).
 
+QHS-041 bổ sung một cổng trước khi mở bán công khai. Sau kiểm thử local, chạy CI của PR, xác nhận hạ tầng và quyền ảnh, kiểm chứng backup/restore và HTTPS ở staging, rồi mới bật CD cho `master`. Chốt SePay Live và yêu cầu lưu chat bền vững riêng. [Checklist Production](06_Deployment/PRODUCTION_CHECKLIST.md).
+
 ## Kiểm chứng và quản lý lỗi
 
 P0 gate cần kiểm PostgreSQL transaction/connection độc lập, multi-SKU rollback, idempotency sau timeout, cancel đua ship/adjust, IDOR, client total tampering và E2E. SQLite/mock chỉ rõ phạm vi được kiểm, tuyệt đối không dùng làm bằng chứng concurrency PostgreSQL. Unit thuần hàm có thể không cần DB.

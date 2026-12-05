@@ -62,6 +62,12 @@ worker, đặt `REDIS_URL` để chia sẻ hạn mức, circuit breaker và số
 Web và Expo dùng chung API.
 [Xem cấu hình và bảng kiểm production](docs/06_Deployment/Shopping_Assistant.md).
 
+## Chuẩn bị Production
+
+Xem [hướng dẫn Render và Supabase](docs/06_Deployment/DEPLOYMENT.md),
+[CI/CD](docs/06_Deployment/CI_CD_GUIDE.md),
+[báo cáo bảo mật](docs/06_Deployment/SECURITY_AUDIT.md) và
+[checklist mở bán](docs/06_Deployment/PRODUCTION_CHECKLIST.md).
 
 ## Chạy riêng Web trong chế độ HMR
 
