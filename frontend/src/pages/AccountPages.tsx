@@ -5,9 +5,11 @@ import { useAuth } from '../context/AuthContext'
 import { Breadcrumb } from '../components/Breadcrumb'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
+import { AddressAreaFields } from '../components/LazyAddressAreaFields'
 import { ProfileAvatar } from '../components/ReviewDetails'
 import { mockApi } from '../services/mockApi'
 import { isMobileShell } from '../utils/mobileShell'
+import { formatAddress, type AddressArea } from '../utils/addressArea'
 
 export function AccountLayoutPage() {
   const { user, restoring, logout } = useAuth()
@@ -251,6 +253,7 @@ export function AddressesPage() {
   const [receiver, setReceiver] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
+  const [area, setArea] = useState<AddressArea>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -259,6 +262,7 @@ export function AddressesPage() {
     setReceiver('')
     setPhone('')
     setAddress('')
+    setArea({})
     setError('')
     setModalOpen(true)
   }
@@ -268,12 +272,14 @@ export function AddressesPage() {
     setReceiver(item.receiver)
     setPhone(item.phone)
     setAddress(item.address)
+    setArea(item.area ?? {})
     setError('')
     setModalOpen(true)
   }
 
   const saveAddress = async (event: FormEvent) => {
     event.preventDefault()
+    if (loading || !area.city || !area.ward) return
     setLoading(true)
     setError('')
     try {
@@ -283,12 +289,14 @@ export function AddressesPage() {
           receiver,
           phone,
           street: address,
+          area,
         })
       } else {
         await mockApi.createAddress({
           receiver,
           phone,
           street: address,
+          area,
           is_default: addresses.length === 0,
         })
       }
@@ -360,7 +368,7 @@ export function AddressesPage() {
                   <span className="default-label">Mặc định</span>
                 )}
                 <p>{item.phone}</p>
-                <p>{item.address}</p>
+                <p>{formatAddress(item.address, item.area)}</p>
               </div>
               <div className="address-actions">
                 {!item.isDefault && (
@@ -392,33 +400,39 @@ export function AddressesPage() {
         title={editingId ? 'Sửa địa chỉ' : 'Thêm địa chỉ'}
         onClose={() => setModalOpen(false)}
       >
-        <form className="form-grid" onSubmit={saveAddress}>
+        <form className="form-grid address-form" onSubmit={saveAddress}>
           {error && (
             <p className="form-error full-field" role="alert">
               {error}
             </p>
           )}
-          <label className="full-field">
+          <label>
             Người nhận
             <input
               required
               value={receiver}
+              autoComplete="name"
               onChange={(event) => setReceiver(event.target.value)}
             />
           </label>
-          <label className="full-field">
+          <label>
             Số điện thoại
             <input
               required
               value={phone}
+              type="tel"
+              autoComplete="tel"
               onChange={(event) => setPhone(event.target.value)}
             />
           </label>
+          <AddressAreaFields area={area} onChange={setArea} />
           <label className="full-field">
-            Địa chỉ
+            Số nhà, tên đường hoặc thôn / ấp
             <input
               required
               value={address}
+              autoComplete="address-line1"
+              placeholder="Ví dụ 191 Tiểu La"
               onChange={(event) => setAddress(event.target.value)}
             />
           </label>

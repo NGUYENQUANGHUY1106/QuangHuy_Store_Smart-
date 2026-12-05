@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { mockApi, productImageUrl } from '../services/mockApi'
 import { formatVnd } from '../utils/format'
+import { formatOrderAddress } from '../utils/addressArea'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
 
@@ -241,7 +242,7 @@ export function OrderDetailPage() {
         total: Number(apiOrder.total),
         paymentMethod: apiOrder.payment_method?.toLowerCase() ?? 'cod',
         shippingAddress: apiOrder.address_snapshot
-          ? `${apiOrder.address_snapshot.receiver || ''} - ${apiOrder.address_snapshot.phone || ''} - ${apiOrder.address_snapshot.street || ''}`
+          ? formatOrderAddress(apiOrder.address_snapshot)
           : '',
         items: (apiOrder.items || []).map((it: any) => ({
           id: it.id,

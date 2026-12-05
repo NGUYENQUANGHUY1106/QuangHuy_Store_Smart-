@@ -9,6 +9,17 @@ import { OrderProvider } from '../context/OrderContext'
 import { mockApi } from '../services/mockApi'
 import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
 
+const hanoiArea = { city: 'Thành phố Hà Nội', ward: 'Phường Ba Đình' }
+
+async function selectHanoiArea() {
+  fireEvent.change(await screen.findByLabelText('Tỉnh / Thành phố'), {
+    target: { value: hanoiArea.city },
+  })
+  fireEvent.change(screen.getByLabelText('Phường / Xã'), {
+    target: { value: hanoiArea.ward },
+  })
+}
+
 describe('Checkout UI', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -35,17 +46,6 @@ describe('Checkout UI', () => {
     ).toBeInTheDocument()
   })
 
-  it('successfully creates order via API and navigates to success page', async () => {
-    mockAuthenticatedCustomer({
-      id: 'test-user',
-      name: '',
-      email: '',
-      phone: '',
-      addresses: [],
-    })
-    vi.spyOn(mockApi, 'getCart').mockResolvedValue({
-      items: [
-        {
   it('waits for server confirmation before showing SePay as paid', async () => {
     vi.useFakeTimers()
     try {
@@ -83,6 +83,17 @@ describe('Checkout UI', () => {
     }
   })
 
+  it('successfully creates order via API and navigates to success page', async () => {
+    mockAuthenticatedCustomer({
+      id: 'test-user',
+      name: '',
+      email: '',
+      phone: '',
+      addresses: [],
+    })
+    vi.spyOn(mockApi, 'getCart').mockResolvedValue({
+      items: [
+        {
           id: 'line-uuid',
           variant_id: 'variant-1',
           sku: 'TEST-41',
@@ -147,6 +158,7 @@ describe('Checkout UI', () => {
     fireEvent.change(screen.getByPlaceholderText('Số nhà, tên đường'), {
       target: { value: '123 Test Street' },
     })
+    await selectHanoiArea()
 
     await waitFor(() =>
       expect(
@@ -232,6 +244,7 @@ describe('Checkout UI', () => {
     fireEvent.change(screen.getByPlaceholderText('Số nhà, tên đường'), {
       target: { value: '123 Test Street' },
     })
+    await selectHanoiArea()
 
     await waitFor(() =>
       expect(
@@ -259,6 +272,7 @@ describe('Checkout UI', () => {
           receiver: 'Buyer',
           phone: '0900000000',
           address: '123 Test',
+          area: hanoiArea,
           isDefault: true,
         },
       ],
@@ -320,6 +334,7 @@ describe('Checkout UI', () => {
         payment_method: 'COD',
         quote_token: 'signed-token',
         direct_item: { variant_id: 'direct-variant', qty: 2 },
+        address_snapshot: expect.objectContaining({ area: hanoiArea }),
       }),
       expect.any(String),
     )

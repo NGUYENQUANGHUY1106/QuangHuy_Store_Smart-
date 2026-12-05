@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { mockApi, productImageUrl } from '../services/mockApi'
 import { formatVnd } from '../utils/format'
+import { formatOrderAddress } from '../utils/addressArea'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
@@ -141,8 +142,8 @@ export function AdminOrdersPage() {
                 <th>Ngày</th>
                 <th>Khách hàng</th>
                 <th>Tổng tiền</th>
-                <th>Trạng thái</th>
                 <th scope="col">Thanh toán</th>
+                <th>Trạng thái</th>
                 <th></th>
               </tr>
             </thead>
@@ -260,10 +261,16 @@ type AdminOrderResponse = {
   number: string
   version: number
   status: string
-  created_at?: string
   payment_status?: string
+  created_at?: string
   total: string
-  address_snapshot?: { note?: string }
+  address_snapshot?: {
+    note?: string
+    receiver?: string
+    phone?: string
+    street?: string
+    area?: unknown
+  }
   items?: {
     product_name_snapshot: string
     sku_snapshot: string
@@ -409,6 +416,12 @@ export function AdminOrderDetailPage() {
               <dt>Tổng tiền</dt>
               <dd>{formatVnd(order.total)}</dd>
             </div>
+            {apiOrder?.address_snapshot?.street && (
+              <div>
+                <dt>Địa chỉ giao hàng</dt>
+                <dd>{formatOrderAddress(apiOrder.address_snapshot)}</dd>
+              </div>
+            )}
             {apiOrder?.address_snapshot?.note && (
               <div>
                 <dt>Ghi chú giao hàng</dt>
