@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { mockApi } from '../services/mockApi'
+import { readAddressArea, type AddressArea } from '../utils/addressArea'
 import { reportMobileSession } from '../utils/mobileShell'
 
 export type UserAddress = {
@@ -15,6 +16,7 @@ export type UserAddress = {
   receiver: string
   phone: string
   address: string
+  area?: AddressArea
   isDefault: boolean
 }
 
@@ -103,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           receiver: a.receiver,
           phone: a.phone,
           address: a.street,
+          area: readAddressArea(a.area),
           isDefault: Boolean(a.is_default),
         }))
       }

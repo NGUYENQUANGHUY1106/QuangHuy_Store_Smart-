@@ -34,6 +34,7 @@ from apps.shopping_assistant.models import Conversation, Message, conversation_c
 from apps.vouchers.models import Voucher
 
 from .models import CheckoutRequest, Order, OrderItem, OrderStatusEvent
+from .sepay import create_sepay_payment, sepay_enabled
 from .serializers import (
     CheckoutAddressSerializer,
     OrderSerializer,
@@ -185,6 +186,7 @@ class CheckoutQuoteView(APIView):
                 "quote_token": signing.dumps(
                     quote, salt="checkout-direct" if direct else "checkout-preview"
                 ),
+                "sepay_available": sepay_enabled(),
             }
         )
 
@@ -216,6 +218,7 @@ class CheckoutView(APIView):
             Order.PaymentMethod.COD,
             Order.PaymentMethod.BANK_TRANSFER,
             Order.PaymentMethod.VNPAY_SANDBOX,
+            Order.PaymentMethod.SEPAY_SANDBOX,
         }:
             return Response(
                 {
@@ -259,6 +262,11 @@ class CheckoutView(APIView):
                         headers={"Idempotency-Replayed": "true"},
                     )
 
+            if (
+                payment_method == Order.PaymentMethod.SEPAY_SANDBOX
+                and not sepay_enabled()
+            ):
+                raise ValidationError("SePay Test mode chưa được cấu hình.")
             address.is_valid(raise_exception=True)
             direct = direct_selection(data)
             conversation = None
@@ -361,6 +369,12 @@ class CheckoutView(APIView):
             discount = Decimal(quote["discount"])
             shipping = Decimal(quote["shipping"])
             total = Decimal(quote["total"])
+            if payment_method == Order.PaymentMethod.SEPAY_SANDBOX and (
+                total <= 0 or total != total.to_integral_value()
+            ):
+                raise ValidationError(
+                    "Tổng thanh toán SePay phải là số nguyên VND dương."
+                )
 
             claim = CheckoutRequest.objects.create(
                 user=user,
@@ -389,6 +403,8 @@ class CheckoutView(APIView):
                 total=total,
                 address_snapshot=address.validated_data,
             )
+            if payment_method == Order.PaymentMethod.SEPAY_SANDBOX:
+                create_sepay_payment(order)
             OrderStatusEvent.objects.create(
                 order=order,
                 from_status=None,
@@ -533,6 +549,11 @@ class OrderCancelView(APIView):
                     status=404,
                 )
             check_transition_version(request, order)
+            if (
+                order.payment_method == Order.PaymentMethod.SEPAY_SANDBOX
+                and order.payment_status == Order.PaymentStatus.PAID
+            ):
+                raise CheckoutConflict("already_paid", "Đơn SePay đã thanh toán.")
             if order.status != Order.Status.PENDING:
                 return Response(
                     {
@@ -669,6 +690,16 @@ class AdminOrderStatusTransitionView(APIView):
                 )
 
             check_transition_version(request, order)
+            if order.payment_method == Order.PaymentMethod.SEPAY_SANDBOX:
+                paid = order.payment_status == Order.PaymentStatus.PAID
+                if (target_status == Order.Status.CANCELLED and paid) or (
+                    target_status != Order.Status.CANCELLED and not paid
+                ):
+                    raise CheckoutConflict(
+                        "payment_transition_conflict",
+                        "Chỉ xử lý giao hàng sau khi SePay xác nhận. "
+                        "Đơn đã thanh toán cần đối soát riêng.",
+                    )
             allowed = valid_transitions.get(order.status, set())
             if target_status not in allowed:
                 return Response(

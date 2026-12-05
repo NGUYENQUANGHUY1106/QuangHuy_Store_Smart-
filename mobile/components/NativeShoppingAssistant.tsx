@@ -557,16 +557,16 @@ export function NativeShoppingAssistant({ visible }: { visible: boolean }) {
                 {error}
               </Text>
             )}
-            <View style={local.row}>
-              <Text style={[styles.copy, local.fill]}>
-                Dùng Gemini để hiểu yêu cầu và tư vấn
-              </Text>
-              <Switch
-                value={useAi}
-                accessibilityLabel="Dùng Gemini"
-                onValueChange={setUseAi}
-              />
-            </View>
+            {thread?.ai_available !== false && (
+              <View style={local.row}>
+                <Text style={[styles.copy, local.fill]}>Dùng AI để tư vấn</Text>
+                <Switch
+                  value={useAi}
+                  accessibilityLabel="Dùng AI để tư vấn"
+                  onValueChange={setUseAi}
+                />
+              </View>
+            )}
             <View style={local.toolbar}>
               <Action
                 secondary

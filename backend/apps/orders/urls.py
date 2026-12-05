@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .sepay import SePayWebhookView
 from .views import (
     AdminOrderDetailView,
     AdminOrderListView,
@@ -12,6 +13,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("payments/webhooks/sepay-test", SePayWebhookView.as_view()),
     path("checkout/quote", CheckoutQuoteView.as_view()),
     path("checkout/orders", CheckoutView.as_view()),
     path("orders", OrderListView.as_view()),

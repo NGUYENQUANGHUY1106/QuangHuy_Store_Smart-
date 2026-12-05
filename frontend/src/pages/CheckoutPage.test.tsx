@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CheckoutPage } from './CheckoutPage'
@@ -8,6 +8,17 @@ import { AuthProvider } from '../context/AuthContext'
 import { OrderProvider } from '../context/OrderContext'
 import { mockApi } from '../services/mockApi'
 import { mockAuthenticatedCustomer } from '../test/mockAuthenticatedCustomer'
+
+const hanoiArea = { city: 'Thành phố Hà Nội', ward: 'Phường Ba Đình' }
+
+async function selectHanoiArea() {
+  fireEvent.change(await screen.findByLabelText('Tỉnh / Thành phố'), {
+    target: { value: hanoiArea.city },
+  })
+  fireEvent.change(screen.getByLabelText('Phường / Xã'), {
+    target: { value: hanoiArea.ward },
+  })
+}
 
 describe('Checkout UI', () => {
   beforeEach(() => {
@@ -33,6 +44,43 @@ describe('Checkout UI', () => {
     expect(
       screen.getByRole('heading', { name: 'Không có sản phẩm để thanh toán' }),
     ).toBeInTheDocument()
+  })
+
+  it('waits for server confirmation before showing SePay as paid', async () => {
+    vi.useFakeTimers()
+    try {
+      const order = {
+        number: 'QHS-261205-000001',
+        total: '600000',
+        status: 'PENDING',
+        payment_method: 'SEPAY_SANDBOX',
+        sepay: { code: 'QHS12345678', account_number: '0000000001' },
+      }
+      const detail = vi
+        .spyOn(mockApi, 'getOrderDetail')
+        .mockResolvedValueOnce({ ...order, payment_status: 'UNPAID' })
+        .mockResolvedValueOnce({ ...order, payment_status: 'PAID' })
+      await act(async () => {
+        render(
+          <MemoryRouter initialEntries={['/order-success?order=order-id']}>
+            <OrderSuccessPage />
+          </MemoryRouter>,
+        )
+      })
+      expect(
+        screen.getByRole('heading', { name: 'Chờ thanh toán SePay' }),
+      ).toBeVisible()
+      expect(screen.getByText(order.sepay.code)).toBeVisible()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(
+        screen.getByRole('heading', { name: 'Đã thanh toán' }),
+      ).toBeVisible()
+      expect(detail).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('successfully creates order via API and navigates to success page', async () => {
@@ -110,6 +158,7 @@ describe('Checkout UI', () => {
     fireEvent.change(screen.getByPlaceholderText('Số nhà, tên đường'), {
       target: { value: '123 Test Street' },
     })
+    await selectHanoiArea()
 
     await waitFor(() =>
       expect(
@@ -195,6 +244,7 @@ describe('Checkout UI', () => {
     fireEvent.change(screen.getByPlaceholderText('Số nhà, tên đường'), {
       target: { value: '123 Test Street' },
     })
+    await selectHanoiArea()
 
     await waitFor(() =>
       expect(
@@ -222,6 +272,7 @@ describe('Checkout UI', () => {
           receiver: 'Buyer',
           phone: '0900000000',
           address: '123 Test',
+          area: hanoiArea,
           isDefault: true,
         },
       ],
@@ -283,6 +334,7 @@ describe('Checkout UI', () => {
         payment_method: 'COD',
         quote_token: 'signed-token',
         direct_item: { variant_id: 'direct-variant', qty: 2 },
+        address_snapshot: expect.objectContaining({ area: hanoiArea }),
       }),
       expect.any(String),
     )

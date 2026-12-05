@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 from typing import Any
 
 from django.db.models import F
@@ -12,9 +13,10 @@ from apps.orders.models import Order
 from apps.orders.views import checkout_pricing
 from apps.vouchers.models import Voucher
 
+from .ai_runtime import knowledge, number
 from .catalog import normalize, search_cards
 from .checkout import STATUS, money
-from .provider import respond
+from .provider import AiTrace, respond
 from .selection import COLOR, FIELDS, SIZE, apply_selection, selection_text
 
 ACTIONS = {
@@ -112,9 +114,63 @@ TOOLS = [
 ]
 
 
+def cart_reply(user: User, quote: bool = False, code: str = "") -> str:
+    items = list(
+        CartItem.objects.filter(cart__user=user).select_related(
+            "variant__product", "variant__inventory"
+        )[:51]
+    )
+    if not quote:
+        answer = (
+            "\n".join(
+                f"{item.variant.product.name} · {item.variant.color} / "
+                f"{item.variant.size} × {item.qty}"
+                for item in items[:10]
+            )
+            or "Giỏ hàng đang trống."
+        )
+        return answer + (
+            "\nMở giỏ hàng để xem các mục còn lại." if len(items) > 10 else ""
+        )
+    if len(items) > 50:
+        return "Mở giỏ hàng để tính tổng cho toàn bộ sản phẩm."
+    try:
+        amounts, _ = checkout_pricing(
+            user,
+            [
+                (item.qty, item.variant, getattr(item.variant, "inventory", None))
+                for item in items
+            ],
+            code,
+        )
+    except APIException:
+        return "Chưa thể báo giá. Mở giỏ hàng để kiểm tra số lượng hoặc mã giảm giá."
+    subtotal = money(amounts["subtotal"])
+    discount = money(amounts["discount"])
+    shipping = money(amounts["shipping"])
+    total = money(amounts["total"])
+    return (
+        f"Tiền hàng {subtotal} · Giảm {discount}\nVận chuyển {shipping} · Tổng {total}"
+    )
+
+
+PUBLIC_TOPICS = {
+    "tf la gi": "tf",
+    "fg la gi": "fg",
+    "ic la gi": "ic",
+    "de tf khac fg nhu the nao": "tf-fg",
+}
+
+
 def assistant_turn(
-    text: str, context: dict[str, Any], policies: str, user: User | None
+    text: str,
+    context: dict[str, Any],
+    policies: str,
+    user: User | None,
+    trace: AiTrace | None = None,
 ) -> tuple[str, list[dict[str, Any]], dict[str, Any], str] | None:
+    # Reuse identical read-only lookups during one turn, with no cross-turn stock cache.
+    find_cards = lru_cache(maxsize=8)(search_cards)
     cards: dict[str, dict[str, Any]] = {}
     next_context = dict(context)
     local_answer = ""
@@ -165,7 +221,7 @@ def assistant_turn(
             )
             filters["query"] = re.sub(r"^mau\s+", "", query[:end]).strip()
             found = (
-                search_cards(
+                find_cards(
                     filters["query"],
                     filters["size"],
                     filters["color"],
@@ -184,7 +240,7 @@ def assistant_turn(
                 purchase = True
                 if not found and not filters["slug"] and not filters["query"]:
                     found = (
-                        search_cards("", "", "", None, context.get("slug", ""))
+                        find_cards("", "", "", None, context.get("slug", ""))
                         if context.get("slug")
                         else []
                     )
@@ -206,7 +262,8 @@ def assistant_turn(
                 local_answer = selection_text(next_context, variant)
                 if variant:
                     return None
-            for card in found:
+            for result_card in found:
+                card = dict(result_card)
                 if purchase and next_context.get("quantity") is not None:
                     card["requested_qty"] = next_context["quantity"]
                 cards[card["slug"]] = card
@@ -306,54 +363,21 @@ def assistant_turn(
             return None
 
         action = "cart"
-        items = list(
-            CartItem.objects.filter(cart__user=user).select_related(
-                "variant__product", "variant__inventory"
-            )[:51]
-        )
-        if name == "cart_summary":
-            local_answer = (
-                "\n".join(
-                    f"{item.variant.product.name} · {item.variant.color} / "
-                    f"{item.variant.size} × {item.qty}"
-                    for item in items[:10]
-                )
-                or "Giỏ hàng đang trống."
-            )
-            if len(items) > 10:
-                local_answer += "\nMở giỏ hàng để xem các mục còn lại."
-            return None
         raw_code = args.get("code", "")
         if not isinstance(raw_code, str) or len(raw_code) > 32:
             return {"error": "invalid_code"}
-        if len(items) > 50:
-            local_answer = "Mở giỏ hàng để tính tổng cho toàn bộ sản phẩm."
-            return None
-        try:
-            amounts, _ = checkout_pricing(
-                user,
-                [
-                    (item.qty, item.variant, getattr(item.variant, "inventory", None))
-                    for item in items
-                ],
-                raw_code.strip().upper(),
-            )
-        except APIException:
-            local_answer = (
-                "Chưa thể báo giá. Mở giỏ hàng để kiểm tra tồn kho hoặc mã giảm giá."
-            )
-        else:
-            subtotal = money(amounts["subtotal"])
-            discount = money(amounts["discount"])
-            shipping = money(amounts["shipping"])
-            total = money(amounts["total"])
-            local_answer = (
-                f"Tiền hàng {subtotal} · Giảm {discount}\n"
-                f"Vận chuyển {shipping} · Tổng {total}"
-            )
+        local_answer = cart_reply(user, name == "quote_cart", raw_code.strip().upper())
         return None
 
-    history = context.get("ai_history", [])[-8:]
+    topic = PUBLIC_TOPICS.get(normalize(text))
+    if topic and (cached := knowledge(topic)):
+        if trace:
+            trace.cache_hit = True
+        return cached, [], dict(context), ""
+
+    size = number("AI_HISTORY_TURNS", 3, 4) * 2
+    history = context.get("ai_history", [])[-size:] if size else []
+
     shortlist = context.get("ai_products", [])
     contents = [
         *history,
@@ -372,12 +396,18 @@ def assistant_turn(
             ],
         },
     ]
-    answer = respond(contents, TOOLS, execute)
+    if topic:
+        isolated = [{"role": "user", "parts": [{"text": text}]}]
+        answer = respond(isolated, [], lambda *_: {"error": "no_tool"}, trace)
+        if answer:
+            knowledge(topic, answer)
+    else:
+        answer = respond(contents, TOOLS, execute, trace)
     if answer is None:
         return None
     if answer:
         next_context["ai_history"] = [
-            *history[-6:],
+            *(history[-(size - 2) :] if size > 2 else []),
             {"role": "user", "parts": [{"text": text}]},
             {"role": "model", "parts": [{"text": answer[:1000]}]},
         ]

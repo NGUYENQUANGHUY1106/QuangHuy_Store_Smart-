@@ -187,9 +187,9 @@ def test_catalog_typo_context_and_live_availability(
 
 
 def test_catalog_availability_questions_in_everyday_vietnamese(
-    client: Client,
-    catalog: ProductVariant,
+    client: Client, catalog: ProductVariant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    configure_hybrid(monkeypatch)
     with patch("apps.shopping_assistant.views.assistant_turn") as provider:
         provider.return_value = None
         for question, expected in (
@@ -207,7 +207,7 @@ def test_catalog_availability_questions_in_everyday_vietnamese(
             assert {
                 item["slug"] for item in response.json()["messages"][-1]["cards"]
             } == expected
-        assert provider.call_count == 4
+        assert provider.call_count == 1
     InventoryBalance.objects.filter(variant=catalog).update(stock_qty=0)
     answer = turn(client, "có vapor 16 size 43 không")["messages"][-1]
     assert answer["cards"][0]["slug"] == "vapor-16-pro"
@@ -226,7 +226,7 @@ def test_ai_failure_and_pii_handling(
     ) as call:
         data = client.post(
             "/shopping-assistant",
-            {"text": "Vapor 16 Pro size 43", "use_ai": True},
+            {"text": "Vapor 16 Pro size 43 hop voi chan be khong?", "use_ai": True},
             content_type="application/json",
         ).json()
         assert data["messages"][-1]["cards"][0]["slug"] == "vapor-16-pro"
@@ -365,9 +365,9 @@ def test_assistant_cod_is_atomic_and_replay_safe(
 def gemini_response(*parts: dict[str, Any]) -> Any:
     from unittest.mock import Mock
 
-    response = Mock()
+    response = Mock(status_code=200, headers={})
     response.json.return_value = {
-        "candidates": [{"content": {"role": "model", "parts": parts}}]
+        "candidates": [{"content": {"role": "model", "parts": list(parts)}}]
     }
     return response
 
@@ -446,7 +446,7 @@ def test_gemini_cannot_commit_order_and_checkout_stays_local(
     ) as provider:
         data = client.post(
             "/shopping-assistant",
-            {"text": "Lay hai doi Vapor", "use_ai": True},
+            {"text": "Tu van roi lay hai doi Vapor", "use_ai": True},
             content_type="application/json",
             **headers,
         ).json()
@@ -596,3 +596,192 @@ def test_choose_non_default_addresses_and_online_handoff(
     assert online["messages"][-1]["text"] == "online_checkout"
     assert online["checkout_preview"] is None
     assert not Order.objects.filter(user=buyer).exists()
+
+
+def configure_hybrid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_ENABLED", "true")
+    monkeypatch.setenv("AI_REQUIRE_REDIS", "false")
+    monkeypatch.setenv("AI_PRIMARY_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    monkeypatch.setenv("GEMINI_MODEL", "test-with-tools")
+    monkeypatch.setenv("AI_MAX_RETRIES", "0")
+    monkeypatch.delenv("REDIS_URL", raising=False)
+
+
+def hybrid_turn(
+    client: Client, text: str, thread: str | None = None, **headers: Any
+) -> Any:
+    response = client.post(
+        "/shopping-assistant",
+        {"text": text, "conversation": thread, "use_ai": True},
+        content_type="application/json",
+        **headers,
+    )
+    assert response.status_code == 200, response.content
+    return response.json()
+
+
+@pytest.mark.parametrize(
+    ("failure", "env"),
+    [
+        ("minute", {"AI_RATE_LIMIT_PER_MINUTE": "0"}),
+        ("day", {"AI_RATE_LIMIT_PER_DAY": "0"}),
+        ("redis", {"REDIS_URL": "redis://127.0.0.1:1/0"}),
+    ],
+)
+def test_purchase_continues_without_provider_budget(
+    client: Client,
+    catalog: ProductVariant,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    env: dict[str, str],
+) -> None:
+    from apps.cart.models import CartItem
+    from apps.identity.models import Address
+    from apps.shopping_assistant.ai_runtime import reserve
+
+    configure_hybrid(monkeypatch)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert reserve("guest:test") == failure
+    user = User.objects.create_user(username=f"hybrid-buyer-{failure}")
+    Address.objects.create(
+        user=user,
+        is_default=True,
+        receiver="Người nhận",
+        phone="0901234567",
+        street="12 Đường Giả Lập",
+    )
+    headers = auth_headers(user)
+    with patch("apps.shopping_assistant.provider.requests.post") as remote:
+        ambiguous = hybrid_turn(client, "Vì sao chân bè khó chọn giày?", **headers)
+        thread = ambiguous["id"]
+        lookup = hybrid_turn(client, "Có Vapor 16 Pro không?", thread, **headers)
+        assert lookup["messages"][-1]["cards"][0]["slug"] == catalog.product.slug
+        hybrid_turn(client, "Màu xanh dương", thread, **headers)
+        selection = hybrid_turn(client, "Size 43 nhé", thread, **headers)
+        assert selection["selection"]["variant_id"] == str(catalog.pk)
+        product = hybrid_turn(client, "Thêm vào giỏ hàng", thread, **headers)
+        assert product["cart_changed"]
+        assert CartItem.objects.get(cart__user=user, variant=catalog).qty == 1
+        assert (
+            "750.000"
+            in hybrid_turn(client, "Tính tổng tiền giỏ hàng", thread, **headers)[
+                "messages"
+            ][-2]["text"]
+        )
+        preview = hybrid_turn(client, "Lên đơn cho tôi", thread, **headers)
+        assert preview["checkout_preview"]["street"] == "12 Đường Giả Lập"
+        hybrid_turn(client, "Đặt luôn đi", thread, **headers)
+        hybrid_turn(client, "Chốt đơn", thread, **headers)
+        assert Order.objects.filter(user=user).count() == 1
+        remote.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "host"),
+    [
+        ("openai", "api.openai.com"),
+        ("groq", "api.groq.com"),
+    ],
+)
+def test_provider_fallback_uses_same_tools_and_history(
+    client: Client,
+    catalog: ProductVariant,
+    monkeypatch: pytest.MonkeyPatch,
+    provider_name: str,
+    host: str,
+) -> None:
+    from unittest.mock import Mock
+
+    configure_hybrid(monkeypatch)
+    monkeypatch.setenv("AI_FALLBACK_ENABLED", "true")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", provider_name)
+    monkeypatch.setenv(f"{provider_name.upper()}_API_KEY", "test-backup")
+    monkeypatch.setenv(f"{provider_name.upper()}_MODEL", "test-with-tools")
+    quota = Mock(
+        status_code=429, headers={"Retry-After": "60"}, text="RESOURCE_EXHAUSTED"
+    )
+    call = {
+        "id": "c-1",
+        "function": {
+            "name": "search_catalog",
+            "arguments": '{"query":"vapor 16","size":"43"}',
+        },
+    }
+    result = Mock(status_code=200, headers={})
+    result.json.return_value = {"choices": [{"message": {"tool_calls": [call]}}]}
+    final = Mock(status_code=200, headers={})
+    final.json.return_value = {
+        "choices": [{"message": {"content": "Tôi tìm được mẫu Vapor còn hàng."}}],
+        "usage": {"prompt_tokens": 120, "completion_tokens": 20},
+    }
+    with patch(
+        "apps.shopping_assistant.provider.requests.post",
+        side_effect=[quota, result, final, final],
+    ) as requests_mock:
+        first = hybrid_turn(client, "Có Vapor 16 Pro không?")
+        answer = hybrid_turn(client, "Vì sao Vapor ôm chân hơn?", first["id"])
+        assert answer["messages"][-1]["cards"][0]["slug"] == catalog.product.slug
+        body = requests_mock.call_args_list[2].kwargs["json"]
+        assert body["messages"][-1]["tool_call_id"] == "c-1"
+        assert "750000.00" in body["messages"][-1]["content"]
+        assert "vapor-16-pro" in body["messages"][1]["content"]
+        hybrid_turn(client, "Vì sao bề mặt sân ảnh hưởng lựa chọn?", first["id"])
+        assert host in requests_mock.call_args.args[0]
+        assert (
+            sum(
+                "googleapis.com" in call.args[0]
+                for call in requests_mock.call_args_list
+            )
+            == 1
+        )
+    admin = User.objects.create_user(username="hybrid-admin", role=User.Role.ADMIN)
+    data = client.get("/admin/shopping-assistant", **auth_headers(admin)).json()[
+        "ai_usage"
+    ]
+    assert data["providers"]["gemini"]["quota"] == 1
+    assert data["providers"][provider_name]["input"] == 240
+    assert data["turns"]["fallback"] == 2
+
+
+def test_public_answer_cache_never_includes_conversation(
+    client: Client,
+    catalog: ProductVariant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configure_hybrid(monkeypatch)
+    first = hybrid_turn(client, "Có Vapor 16 Pro không?")
+    with patch(
+        "apps.shopping_assistant.provider.requests.post",
+        return_value=gemini_response({"text": "Đế TF dùng cho sân cỏ nhân tạo."}),
+    ) as remote:
+        one = hybrid_turn(client, "TF là gì?", first["id"])
+        two = hybrid_turn(client, "TF là gì?")
+        assert one["id"] != two["id"]
+        assert one["messages"][-1]["text"] == two["messages"][-1]["text"]
+        assert remote.call_count == 1
+        assert "vapor" not in str(remote.call_args.kwargs["json"]["contents"]).lower()
+
+
+def test_all_providers_unavailable_does_not_retry_on_next_turn(
+    client: Client, catalog: ProductVariant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    configure_hybrid(monkeypatch)
+    monkeypatch.setenv("AI_FALLBACK_ENABLED", "true")
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", "ollama")
+    monkeypatch.setenv("OLLAMA_MODEL", "test-local-model")
+    unavailable = Mock(status_code=503, headers={"Retry-After": "60"})
+    with patch(
+        "apps.shopping_assistant.provider.requests.post",
+        side_effect=[Timeout(), unavailable],
+    ) as remote:
+        one = hybrid_turn(client, "Vì sao giày da ôm chân hơn?")
+        two = hybrid_turn(client, "Vì sao giày tổng hợp nhẹ hơn?", one["id"])
+        assert two["id"] == one["id"]
+        assert remote.call_count == 2
+        assert "max_tokens" in remote.call_args.kwargs["json"]
+        known = hybrid_turn(client, "Có Vapor 16 Pro không?", one["id"])
+        assert known["messages"][-1]["cards"][0]["slug"] == catalog.product.slug

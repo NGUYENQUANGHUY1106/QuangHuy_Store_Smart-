@@ -61,6 +61,7 @@ type AssistantThread = {
   checkout_preview?: CheckoutPreview | null
   id: string | null
   enabled: boolean
+  ai_available?: boolean
   greeting: string
   suggestions: string[]
   messages: AssistantMessage[]
@@ -496,14 +497,16 @@ function AssistantSession({ signedIn }: { signedIn: boolean }) {
             >
               Gặp nhân viên
             </button>
-            <label>
-              <input
-                type="checkbox"
-                checked={allowAi}
-                onChange={(event) => setAllowAi(event.target.checked)}
-              />{' '}
-              Dùng Gemini để hiểu yêu cầu và tư vấn
-            </label>
+            {thread?.ai_available !== false && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allowAi}
+                  onChange={(event) => setAllowAi(event.target.checked)}
+                />{' '}
+                Dùng AI để tư vấn
+              </label>
+            )}
           </div>
           <form
             className="assistant-composer"

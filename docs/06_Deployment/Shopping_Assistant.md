@@ -7,7 +7,7 @@ QHS-038 · FR-AI-001 / FR-CAT-001 / FR-ORD-001 · QHS-038-AC1 catalog và ngữ 
 1. Thêm `SHOP_ASSISTANT_GEMINI_KEY` và `SHOP_ASSISTANT_GEMINI_MODEL` vào `backend/.env` nếu cần bật Gemini. Model phải hỗ trợ Function Calling. Giữ khoá ở backend, dùng hạn mức của tài khoản Google và không đưa khoá vào `.env` của Web hay Mobile.
 2. Từ thư mục gốc chạy `npm.cmd ci --prefix frontend` và `npm.cmd ci --prefix mobile` nếu chưa có dependencies. Từ `backend/` chạy `..\.venv\Scripts\python.exe manage.py migrate`.
 3. Từ root chạy `npm run dev:backend` trong terminal thứ nhất và `npm run dev:all` trong terminal thứ hai. Khởi động lại backend nếu trước đó vẫn chạy bản cũ. Web dùng nút trợ lý ở góc dưới; Expo dùng giao diện React Native. Admin vào **Trợ lý mua sắm** trong sidebar.
-4. Trên Web hoặc Expo, bật **Dùng Gemini để hiểu yêu cầu và tư vấn**. Thử `có Nike size 43 ko`
+4. Trên Web hoặc Expo, bật **Dùng AI để tư vấn**. Thử `có Nike size 43 ko`
    rồi hỏi `mẫu thứ hai còn màu nào`. Khi Gemini lỗi hoặc thiếu cấu hình,
    Django vẫn hỗ trợ tìm catalog và tiếp tục checkout cục bộ.
 
@@ -32,11 +32,9 @@ Khi bot hỏi thông tin giao hàng, bạn có thể gửi chung theo mẫu `Tê
   Luồng nhập thông tin giao hàng, nhân viên và kết quả đọc dữ liệu cá nhân
   giữ ở Django. Bộ lọc email, số điện thoại và từ khóa thông tin riêng tư có
   giới hạn. Tránh gửi dữ liệu nhạy cảm trong hội thoại tư vấn.
-- Mỗi lượt gọi tối đa 3 yêu cầu Gemini, tối đa 4 công cụ mỗi lần và 800 token
-  đầu ra mỗi yêu cầu. `SHOP_ASSISTANT_AI_REQUESTS_PER_DAY` mặc định 60 lượt
-  gọi provider trên cửa sổ 24 giờ của Django cache, đặt 0 để tắt. Dùng cache
-  chia sẻ và hạn mức cứng bên Google khi triển khai nhiều worker.
-  [Tài liệu Gemini Function Calling](https://ai.google.dev/gemini-api/docs/function-calling).
+- Với phiên bản hybrid, hạn mức theo phút/ngày và theo khách được quản lý
+  bằng Redis. Xem cấu hình phía dưới. Các giới hạn cũ trong bằng chứng
+  lịch sử mô tả phiên bản trước. [Gemini Function Calling](https://ai.google.dev/gemini-api/docs/function-calling).
 - Mua ngay dùng cùng `/checkout/quote` và `/checkout/orders`. Checkout chat hiện dùng COD, nhận voucher và thông tin người nhận qua form riêng. Backend xác thực báo giá, đối chiếu tồn kho trong giao dịch và xử lý cùng `Idempotency-Key` một lần. Ghi nhận đơn trong lịch sử hội thoại nằm cùng transaction với tạo đơn.
 - Admin quản lý tại `/admin/shopping-assistant`. Có lời chào, câu hỏi gợi ý, chính sách, hàng chờ hỗ trợ, lịch sử, phản hồi và số liệu trong thời gian giữ dữ liệu. Khách thấy phản hồi khi khung chat tải lại định kỳ. Admin trên điện thoại có thể quản lý qua giao diện quản trị Web hiện tại.
 - Phiên trợ lý native đăng nhập qua JWT của Django và giữ token trong bộ nhớ của phiên Expo. Tài khoản cùng email sẽ đọc cùng lịch sử trên Web. Phiên native và phiên trong WebView của cửa hàng cần xác thực riêng.
@@ -135,3 +133,88 @@ Kết quả tại Windows/PostgreSQL 18.6, nhánh
 - NOT RUN thiết bị Expo thật và thanh toán online đầu cuối. Chat mở
   checkout hiện có khi khách chọn online. Rollback bằng mã nguồn; giữ
   các bảng hội thoại và đơn hàng đã có.
+
+## QHS-038.2 — Vận hành hybrid
+
+Web và Expo gọi chung Django. Django xử lý trước các tra cứu có dữ liệu
+catalog, thao tác giỏ rõ ràng và toàn bộ COD. Câu tư vấn phức tạp hoặc
+câu ngoài catalog có thể gọi AI khi khách bật lựa chọn. AI nhận ngữ cảnh
+catalog và danh sách gợi ý đã rút gọn. Địa chỉ, đơn và kết quả giỏ hàng
+cá nhân được xử lý trong Django. PostgreSQL giữ hội thoại, SKU, số lượng,
+báo giá, trạng thái xác nhận và đơn hàng. Redis giữ các bộ đếm,
+circuit breaker và cache dữ liệu công khai.
+
+### Backend và Redis
+
+1. Cài dependencies từ `backend/requirements.txt`. Bản nâng cấp này không
+   thêm migration. Cấp Redis riêng, kết nối TCP từ backend qua mạng riêng.
+   Dùng `rediss://` nếu dịch vụ yêu cầu TLS, ACL phù hợp và một
+   `AI_REDIS_PREFIX` riêng cho từng môi trường.
+2. Đặt `DJANGO_DEBUG=false`, secret riêng, host và origin frontend HTTPS
+   tường minh trong `DJANGO_ALLOWED_HOSTS`, `DJANGO_CORS_ALLOWED_ORIGINS`
+   và `DJANGO_CSRF_TRUSTED_ORIGINS`. Dùng ASGI hiện tại sau reverse proxy.
+   Chỉ đặt `DJANGO_TRUST_PROXY_HTTPS=true` và
+   `AI_TRUSTED_PROXY_HOPS` khi backend chỉ nhận traffic từ proxy tin cậy.
+   Proxy phải chuẩn hóa `X-Forwarded-Proto` và chuỗi `X-Forwarded-For`.
+   Mặc định backend dùng địa chỉ kết nối trực tiếp.
+3. Cấu hình URL dịch vụ HTTPS cho Vite/Expo theo README. Ảnh catalog trong
+   PostgreSQL dùng URL Django do API trả về và origin cấu hình ở client.
+   Giữ các tệp `.env` ngoài Git, khóa AI chỉ nằm trên backend.
+4. Kiểm tra `python manage.py check --deploy`, TLS, OPTIONS/CORS thực tế
+   và chạy smoke test với tài khoản thử trước khi mở traffic. Trang Admin
+   hiện có nhận số liệu UTC trong ngày. Chỉ bật fallback ngoài Gemini nếu
+   đã chuẩn bị tài khoản, chi phí và quyền gửi nội dung tư vấn.
+
+| Cấu hình | Mặc định / ý nghĩa |
+| --- | --- |
+| `AI_ENABLED`, `AI_PRIMARY_PROVIDER` | Bật AI, ưu tiên `gemini`. Có thể chọn `gemini`, `openai`, `groq`, `ollama`. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Thiết lập theo model đã duyệt. Biến cũ `SHOP_ASSISTANT_GEMINI_KEY/MODEL` vẫn được đọc. |
+| `AI_FALLBACK_ENABLED`, `AI_FALLBACK_PROVIDER` | Tắt mặc định. Khi bật, thử sau primary; cần biến key/model của nhà cung cấp. Ollama dùng `OLLAMA_BASE_URL` và `OLLAMA_MODEL`. Bật model có tool calling. |
+| `AI_LOCAL_FALLBACK_ENABLED` | Bật mặc định cho tư vấn AI thất bại. Tắt chỉ chuyển tư vấn lỗi sang thông báo gặp nhân viên. Checkout cục bộ vẫn dùng được. |
+| `AI_RATE_LIMIT_PER_MINUTE`, `AI_RATE_LIMIT_PER_DAY` | 12/phút, 60/ngày UTC tổng tất cả provider. Biến ngày cũ được đọc khi chưa đặt biến mới. |
+| `AI_USER_RATE_LIMIT_PER_MINUTE`, `AI_GUEST_RATE_LIMIT_PER_MINUTE` | 6/tài khoản và 4/IP khách/phút cho lượt gọi AI. Các cửa sổ tính theo phút cố định, độc lập hạn mức của nhà cung cấp. |
+| `AI_MAX_REQUESTS_PER_TURN`, `AI_MAX_TOOLS_PER_TURN`, `AI_MAX_RETRIES` | Tối đa 4 lần HTTP và 8 tool mỗi tin nhắn, mặc định không retry. Mọi lần gửi HTTP đều qua bộ đếm nguyên tử. |
+| `AI_TIMEOUT_SECONDS`, `AI_CIRCUIT_BREAKER_SECONDS` | Ngân sách 9 giây cho chuỗi gọi và thời gian tạm ngừng cơ bản 45 giây. Với retry đã bật, chờ tăng dần có jitter; 429 theo `Retry-After`, quota ngày không có chỉ dẫn thì chờ lâu hơn. |
+| `AI_MAX_OUTPUT_TOKENS`, `AI_HISTORY_TURNS` | 700 token đầu ra và 3 lượt hỏi–đáp gần nhất. Phần ngữ cảnh cũ trong prompt được thay bằng trạng thái SKU, size, màu, số lượng và danh sách vừa gợi ý. |
+| `AI_REQUIRE_REDIS` | Mặc định bắt buộc ngoài Django DEBUG. Redis lỗi thì ngừng các lần gọi AI, giỏ/checkout/hội thoại PostgreSQL vẫn chạy. Chỉ tắt yêu cầu Redis để thử trên một worker. |
+| `AI_<PROVIDER>_INPUT_USD_PER_MTOK`, `AI_<PROVIDER>_OUTPUT_USD_PER_MTOK` | Tùy chọn nhập cả hai giá USD mỗi triệu token. Ước tính dùng token provider báo cáo; hóa đơn thực tế phụ thuộc gói, cache và cách tính của provider. |
+
+Policy cache theo nội dung đã công bố. Một số câu kiến thức công khai
+như “TF là gì?” dùng cache tách khỏi ngữ cảnh người dùng. Kết quả catalog
+trùng lặp chỉ tái sử dụng trong cùng một lượt. Checkout vẫn kiểm giá và
+tồn kho trực tiếp bằng dịch vụ hiện tại.
+
+Cấu hình provider tham khảo [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat),
+[Groq Tool Use](https://console.groq.com/docs/tool-use/overview) và
+[Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility).
+
+### Kiểm thử production trên môi trường tách riêng
+
+- Từ `backend/`, chạy `python -m pytest -q` và Chrome E2E như mục trên.
+- Trỏ `AI_TEST_REDIS_URL` vào Redis thử riêng và chạy
+  `python -m pytest -q e2e/test_shopping_assistant_redis.py`. Các test dùng
+  prefix ngẫu nhiên, TTL và yêu cầu đồng thời thực tế. Không trỏ tới Redis live.
+- Tắt Redis / đặt hạn mức thử bằng 0 để kiểm catalog, chọn SKU, giỏ, địa
+  chỉ và xác nhận COD. Dùng PostgreSQL test để kiểm đơn, gửi lặp và thay
+  đổi tồn. Các ca OpenAI/Groq/Ollama kiểm giao thức bằng HTTP response mô
+  phỏng; cần smoke với key/model riêng trước khi bật production.
+
+### Bằng chứng hybrid 04/12/2026
+
+Nhánh `feature/QHS-038-hybrid-production`, baseline `27d9563`. Windows,
+PostgreSQL 18.6, Redis 7 trong container cục bộ. Không dùng database
+production trong ca tạo đơn.
+
+| Ca nghiệm thu | Kết quả và phạm vi |
+| --- | --- |
+| 1, 19, 20. Gemini, câu kiến thức mới và tiếng Việt có dấu | Gemini thật qua Redis trả HTTP 200, ba mẫu Nike size 43 và một câu giải thích có dấu. Không đo chất lượng cho mọi câu hỏi. |
+| 2, 3, 14. Quota phút/ngày và khách đồng thời | Redis thật nhận 8/24 lượt song song theo cấu hình thử. Kiểm thêm quota ngày, IP và tài khoản riêng. Đây là kiểm thử bộ đếm, không đo tải toàn hệ thống. |
+| 4, 5, 6, 13. Timeout, fallback, circuit và ngữ cảnh | Test timeout/429/503, chuyển Gemini sang OpenAI/Groq, tương thích Ollama và giữ danh sách trước đó. Giao thức provider dự phòng dùng stub HTTP. |
+| 7–12, 16–18. Catalog, chọn SKU, giỏ, COD, địa chỉ, gửi lặp và cạnh tranh tồn | PostgreSQL test với quota bằng 0 hoặc Redis không truy cập được. Chrome kiểm giỏ, checkout và gửi lại. PostgreSQL suite kiểm tồn và transaction. |
+| 15. Cách ly phiên | Regression owner/guest, PII và cache câu kiến thức công khai không mang ngữ cảnh cửa hàng của lượt trước. |
+| Web và Expo | Web lint/typecheck/build, Vitest 32/32. Mobile test 4/4 qua LAN và Expo typecheck/export Android/iOS. |
+| Backend và Redis | pytest 75/75, Chrome E2E 1/1, Redis integration 2/2, Ruff/mypy đạt. Không có migration. |
+| Hạ tầng production | `check --deploy` trả 0 và hai cảnh báo HSTS include-subdomains/preload. Cần lựa chọn theo domain thực. Chưa triển khai, load test trên public hoặc kiểm Expo trên thiết bị thật. |
+
+Rollback bằng hoàn nguyên mã nguồn và cấu hình backend. Dữ liệu đặt hàng
+và lịch sử vẫn nằm trong PostgreSQL. Redis test giữ prefix biệt lập.

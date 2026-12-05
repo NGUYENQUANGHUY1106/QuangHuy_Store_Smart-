@@ -1,8 +1,18 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from io import BytesIO
+from threading import Barrier
+from typing import TYPE_CHECKING
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connections
 from django.test import Client
 from django.test.client import encode_multipart
 from PIL import Image
@@ -18,9 +28,13 @@ from apps.catalog.models import (
     ProductVariant,
 )
 from apps.identity.models import User
-from apps.orders.models import Order
+from apps.orders.models import Order, SePayReceipt
 from apps.reviews.models import Review
 from tests.auth_headers import auth_headers
+
+if TYPE_CHECKING:
+    from django.test.client import _MonkeyPatchedWSGIResponse
+    from pytest_django.fixtures import Settings
 
 
 @pytest.fixture
@@ -127,6 +141,140 @@ def test_direct_checkout_reprices_one_variant_and_preserves_cart(
     cart_line.refresh_from_db()
     cart.refresh_from_db()
     assert (cart_line.qty, cart.revision) == (3, 0)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("cancel_first", [False, True])
+def test_sepay_sandbox_checkout_and_signed_settlement(
+    client: Client,
+    variants: tuple[ProductVariant, ProductVariant],
+    settings: Settings,
+    cancel_first: bool,
+) -> None:
+    buyer = User.objects.create_user(username="sepay-buyer")
+    headers = auth_headers(buyer)
+    direct, _ = variants
+    data = {
+        "payment_method": "SEPAY_SANDBOX",
+        "direct_item": {"variant_id": str(direct.pk), "qty": 1},
+        "address_snapshot": {
+            "receiver": "Buyer",
+            "phone": "0900000000",
+            "street": "123 Test",
+        },
+    }
+    settings.SEPAY_TEST_WEBHOOK_SECRET = ""
+    settings.SEPAY_TEST_ACCOUNT_NUMBER = ""
+
+    def checkout() -> _MonkeyPatchedWSGIResponse:
+        return client.post(
+            "/checkout/orders",
+            data,
+            content_type="application/json",
+            HTTP_IDEMPOTENCY_KEY="test-sepay-checkout-key",
+            **headers,
+        )
+
+    assert checkout().status_code == 400
+    settings.SEPAY_TEST_WEBHOOK_SECRET = "local-regression-test"
+    settings.SEPAY_TEST_ACCOUNT_NUMBER = "0000000001"
+    quote = client.post(
+        "/checkout/quote",
+        {"direct_item": data["direct_item"]},
+        content_type="application/json",
+        **headers,
+    )
+    assert quote.status_code == 200
+    assert quote.json()["sepay_available"] is True
+    data["quote_token"] = quote.json()["quote_token"]
+    response = checkout()
+    assert response.status_code == 201
+    order = response.json()
+    assert order["payment_status"] == "UNPAID"
+    replay = checkout()
+    assert replay.status_code == 200
+    assert order["sepay"] == replay.json()["sepay"]
+    order_url = "/orders/" + order["id"]
+    outsider = User.objects.create_user(username="sepay-outsider")
+    assert client.get(order_url, **auth_headers(outsider)).status_code == 404
+    admin = User.objects.create_user(username="sepay-admin", role=User.Role.ADMIN)
+    assert (
+        client.post(
+            "/admin/orders/" + order["id"] + "/status",
+            {"status": "CONFIRMED"},
+            content_type="application/json",
+            **auth_headers(admin),
+        ).status_code
+        == 409
+    )
+    if cancel_first:
+        assert client.post(order_url + "/cancel", **headers).status_code == 200
+
+    def deliver(
+        *,
+        sender: Client = client,
+        old: bool = False,
+        invalid_signature: bool = False,
+        **patch: object,
+    ) -> _MonkeyPatchedWSGIResponse:
+        payload = {
+            "id": 101,
+            "code": order["sepay"]["code"],
+            "accountNumber": order["sepay"]["account_number"],
+            "transferAmount": int(Decimal(order["total"])),
+            "transferType": "in",
+            **patch,
+        }
+        body = json.dumps(payload).encode()
+        timestamp = str(int(time.time()) - (600 if old else 0))
+        signature = hmac.new(
+            settings.SEPAY_TEST_WEBHOOK_SECRET.encode(),
+            timestamp.encode() + b"." + body,
+            hashlib.sha256,
+        ).hexdigest()
+        return sender.post(
+            "/payments/webhooks/sepay-test",
+            body,
+            content_type="application/json",
+            HTTP_X_SEPAY_TIMESTAMP=timestamp,
+            HTTP_X_SEPAY_SIGNATURE="bad"
+            if invalid_signature
+            else f"sha256={signature}",
+        )
+
+    assert deliver(old=True).status_code == 401
+    assert deliver(invalid_signature=True).status_code == 401
+    assert deliver(accountNumber="0000000002").json() == {"success": True}
+    assert deliver(transferType="out").json() == {"success": True}
+    assert deliver(code="OTHER123").json() == {"success": True}
+    assert deliver(id=100, transferAmount=1).json() == {"success": True}
+    assert SePayReceipt.objects.get(pk=100).outcome == "amount_mismatch"
+    assert client.get(order_url, **headers).json()["payment_status"] == "UNPAID"
+
+    simultaneous = Barrier(2, timeout=10)
+
+    def concurrent_delivery() -> tuple[int, dict[str, object]]:
+        try:
+            simultaneous.wait()
+            response = deliver(sender=Client())
+            return response.status_code, dict(response.json())
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(concurrent_delivery) for _ in range(2)]
+        assert [result.result(timeout=15) for result in pending] == [
+            (200, {"success": True}),
+            (200, {"success": True}),
+        ]
+    updated = client.get(order_url, **headers).json()
+    assert updated["payment_status"] == ("UNPAID" if cancel_first else "PAID")
+    assert updated["version"] == order["version"] + 1
+    assert SePayReceipt.objects.get(pk=101).outcome == (
+        "cancelled_order" if cancel_first else "paid"
+    )
+    assert client.post(order_url + "/cancel", **headers).status_code == 409
+    assert SePayReceipt.objects.count() == 2
 
 
 @pytest.mark.django_db

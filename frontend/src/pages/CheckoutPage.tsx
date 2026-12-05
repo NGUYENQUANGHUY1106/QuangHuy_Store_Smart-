@@ -5,10 +5,12 @@ import { useAuth } from '../context/AuthContext'
 import { formatVnd } from '../utils/format'
 import { Breadcrumb } from '../components/Breadcrumb'
 import { Button } from '../components/Button'
+import { AddressAreaFields } from '../components/LazyAddressAreaFields'
 import { mockApi } from '../services/mockApi'
 import type { Product } from '../components/ProductCard'
 import { isMobileShell } from '../utils/mobileShell'
 import { randomUuid } from '../utils/randomUuid'
+import { formatAddress, type AddressArea } from '../utils/addressArea'
 
 export function CheckoutPage() {
   const { items, clearCart, busy, error: cartError, getItemDetails } = useCart()
@@ -69,6 +71,7 @@ export function CheckoutPage() {
     shipping: number
     total: number
     token: string
+    sepayAvailable: boolean
   }>()
   const [quoteError, setQuoteError] = useState('')
   const [refreshQuote, setRefreshQuote] = useState(0)
@@ -100,6 +103,10 @@ export function CheckoutPage() {
           shipping: amounts[2],
           total: amounts[3],
           token: quote_token,
+          sepayAvailable:
+            response.sepay_available === true &&
+            Number.isInteger(amounts[3]) &&
+            amounts[3] > 0,
         })
       })
       .catch((failure) => {
@@ -125,15 +132,14 @@ export function CheckoutPage() {
   ])
 
   const [payment, setPayment] = useState<
-    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX'
+    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX' | 'SEPAY_SANDBOX'
   >('COD')
   const [selectedAddressId, setSelectedAddressId] = useState<string>('')
   const [nameInput, setName] = useState<string | null>(null)
   const [phoneInput, setPhone] = useState<string | null>(null)
   const [emailInput, setEmail] = useState<string | null>(null)
   const [addressInput, setAddress] = useState<string | null>(null)
-  const [city, setCity] = useState('TP. Hồ Chí Minh')
-  const [district, setDistrict] = useState('Quận 1')
+  const [areaInput, setArea] = useState<AddressArea | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -149,17 +155,20 @@ export function CheckoutPage() {
   const phone = phoneInput ?? savedAddress?.phone ?? user?.phone ?? ''
   const email = emailInput ?? user?.email ?? ''
   const address = addressInput ?? savedAddress?.address ?? ''
+  const area = areaInput ?? savedAddress?.area ?? {}
 
   const handleSelectAddress = (addrId: string) => {
     setSelectedAddressId(addrId)
     setName(null)
     setPhone(null)
     setAddress(null)
+    setArea(null)
   }
 
   const submitOrder = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (inFlight.current || !pricing) return
+    if (inFlight.current || !pricing || !area.city || !area.ward) return
+    if (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable) return
     inFlight.current = true
     setSubmitting(true)
     setErrorMessage('')
@@ -169,7 +178,7 @@ export function CheckoutPage() {
       phone,
       email,
       street: address,
-      area: { city, district },
+      area,
     }
 
     const payload = {
@@ -311,7 +320,8 @@ export function CheckoutPage() {
                     />
                     <span>
                       <strong>{addr.receiver}</strong> ({addr.phone}) -{' '}
-                      {addr.address} {addr.isDefault ? '(Mặc định)' : ''}
+                      {formatAddress(addr.address, addr.area)}{' '}
+                      {addr.isDefault ? '(Mặc định)' : ''}
                     </span>
                   </label>
                 ))}
@@ -360,24 +370,11 @@ export function CheckoutPage() {
                   placeholder="Số nhà, tên đường"
                 />
               </label>
-              <label>
-                Tỉnh / Thành phố
-                <input
-                  required
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="TP. Hồ Chí Minh"
-                />
-              </label>
-              <label>
-                Quận / Huyện
-                <input
-                  required
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  placeholder="Quận 1"
-                />
-              </label>
+              <AddressAreaFields
+                key={savedAddress?.id ?? 'manual'}
+                area={area}
+                onChange={setArea}
+              />
             </div>
           </section>
 
@@ -426,6 +423,20 @@ export function CheckoutPage() {
                   <small>Xác nhận mô phỏng, không thực hiện chuyển khoản</small>
                 </span>
               </label>
+              {pricing?.sepayAvailable && (
+                <label>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={payment === 'SEPAY_SANDBOX'}
+                    onChange={() => setPayment('SEPAY_SANDBOX')}
+                  />
+                  <span>
+                    <strong>SePay Test mode</strong>
+                    <small>Thử xác nhận giao dịch tự động bằng SePay</small>
+                  </span>
+                </label>
+              )}
               <label>
                 <input
                   type="radio"
@@ -518,7 +529,12 @@ export function CheckoutPage() {
           <Button
             size="lg"
             type="submit"
-            disabled={submitting || !pricing || (!direct && busy)}
+            disabled={
+              submitting ||
+              !pricing ||
+              (!direct && busy) ||
+              (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable)
+            }
           >
             {submitting ? 'Đang tạo đơn hàng...' : 'Đặt hàng ngay'}
           </Button>

@@ -718,6 +718,18 @@ input:focus-visible {
   padding: 24px;
 }
 
+.modal-backdrop:has(.address-form) {
+  overflow-y: auto;
+}
+
+.modal:has(.address-form) {
+  margin: clamp(16px, 8vh, 72px) auto;
+}
+
+.address-form label {
+  min-width: 0;
+}
+
 .site-footer {
   background: var(--color-secondary);
   color: white;

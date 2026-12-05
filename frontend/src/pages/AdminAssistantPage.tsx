@@ -16,7 +16,36 @@ type Settings = {
   suggestions: string[]
   policies: string
 }
+type ProviderUsage = {
+  requests: number
+  errors: number
+  quota: number
+  timeout: number
+  input: number
+  output: number
+  estimated_usd?: string
+  ms: number
+}
+
+type Usage = {
+  unavailable?: boolean
+  shared?: boolean
+  turns?: {
+    messages: number
+    local: number
+    ai: number
+    fallback: number
+    cache_hits: number
+    limited: number
+    confirmations: number
+    orders: number
+    ms: number
+  }
+  providers?: Record<string, ProviderUsage>
+}
+
 type Overview = Settings & {
+  ai_usage?: Usage
   total: number
   orders: number
   unresolved: number
@@ -111,6 +140,7 @@ export function AdminAssistantPage() {
               Lượt chưa có câu trả lời <strong>{data.unresolved}</strong>
             </p>
           </div>
+          {data.ai_usage && <AssistantUsage usage={data.ai_usage} />}
           <section className="admin-panel assistant-checkout">
             <h2>Cài đặt trợ lý</h2>
             {config ? (
@@ -292,5 +322,111 @@ export function AdminAssistantPage() {
         </>
       )}
     </div>
+  )
+}
+
+function AssistantUsage({ usage }: { usage: Usage }) {
+  const turns = usage.turns
+  const rows = Object.entries(usage.providers ?? {}).filter(
+    ([, value]) => value.requests > 0,
+  )
+  const percent = (part: number, total: number) =>
+    total
+      ? new Intl.NumberFormat('vi-VN', {
+          style: 'percent',
+          maximumFractionDigits: 1,
+        }).format(part / total)
+      : '—'
+  return (
+    <section
+      className="admin-panel assistant-checkout"
+      aria-label="Sử dụng AI trong ngày UTC"
+    >
+      <h2>Sử dụng AI hôm nay (UTC)</h2>
+      {usage.unavailable || !turns ? (
+        <p>Chưa đọc được số liệu sử dụng AI.</p>
+      ) : (
+        <>
+          {!usage.shared && <p>Số liệu của tiến trình hiện tại.</p>}
+          <dl className="assistant-controls">
+            <div>
+              <dt>Tin nhắn</dt>
+              <dd>{turns.messages}</dd>
+            </div>
+            <div>
+              <dt>Xử lý cục bộ</dt>
+              <dd>{turns.local}</dd>
+            </div>
+            <div>
+              <dt>Trả lời có AI</dt>
+              <dd>{turns.ai}</dd>
+            </div>
+            <div>
+              <dt>Dùng phương án dự phòng</dt>
+              <dd>{percent(turns.fallback, turns.messages)}</dd>
+            </div>
+            <div>
+              <dt>Từ bộ nhớ đệm</dt>
+              <dd>{turns.cache_hits}</dd>
+            </div>
+            <div>
+              <dt>Bị giới hạn AI</dt>
+              <dd>{turns.limited}</dd>
+            </div>
+            <div>
+              <dt>Phản hồi trung bình</dt>
+              <dd>
+                {turns.messages
+                  ? Math.round(turns.ms / turns.messages) + ' ms'
+                  : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt>Đặt COD thành công qua chat</dt>
+              <dd>
+                {turns.orders}/{turns.confirmations}
+              </dd>
+            </div>
+          </dl>
+          {rows.length ? (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Nhà cung cấp</th>
+                    <th scope="col">Lượt gọi</th>
+                    <th scope="col">Lỗi</th>
+                    <th scope="col">Quota</th>
+                    <th scope="col">Quá thời hạn</th>
+                    <th scope="col">Token vào / ra</th>
+                    <th scope="col">Trung bình</th>
+                    <th scope="col">USD ước tính</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([name, row]) => (
+                    <tr key={name}>
+                      <th scope="row">{name}</th>
+                      <td>{row.requests}</td>
+                      <td>{row.errors}</td>
+                      <td>{row.quota}</td>
+                      <td>{row.timeout}</td>
+                      <td>
+                        {row.input.toLocaleString('vi-VN')} /{' '}
+                        {row.output.toLocaleString('vi-VN')}
+                      </td>
+                      <td>{Math.round(row.ms / row.requests)} ms</td>
+                      <td>{row.estimated_usd ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>Chưa có lượt gọi AI trong ngày.</p>
+          )}
+        </>
+      )}
+    </section>
   )
 }

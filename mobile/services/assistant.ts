@@ -45,6 +45,7 @@ export type AssistantThread = {
   checkout_preview?: CheckoutPreview | null
   id: string | null
   enabled: boolean
+  ai_available?: boolean
   greeting: string
   suggestions: string[]
   messages: {

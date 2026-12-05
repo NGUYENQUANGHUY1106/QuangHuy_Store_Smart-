@@ -60,7 +60,7 @@ Những task này chưa Ready. Trước khi chọn phải tách task con logic/A
 
 | Task ID / mô tả | Requirement ID | Phạm vi file/module | Acceptance Criteria | Test Cases | Dependencies và quyết định | Definition of Done |
 |---|---|---|---|---|---|---|
-| QHS-032 — Một payment sandbox | FR-PAY-001; BR-006 | backend payments/; frontend checkout/ | Provider/amount/currency/signature/attempt/reconcile rõ; redirect không quyết định paid; replay an toàn; không lưu thẻ | TC-010; signature/amount sai; duplicate/out-of-order; late-paid/canceled; sandbox E2E | QHS-024; DEC-002/015 | DoD-C; subtask đầy đủ và sandbox evidence, không nhận production |
+| QHS-032 — Một payment sandbox — Review | FR-PAY-001; BR-006; UC-M08-01 | Django orders; React Checkout và OrderSuccess | QHS-032-AC1…AC3 trong [hướng dẫn SePay Test mode](06_Deployment/SePay_Test_Mode.md) | TC-010; xác thực, sai số tiền, gửi trùng, đơn đã hủy và Web cập nhật trạng thái | QHS-024; DEC-002/015; chủ dự án chọn SePay Test mode ngày 05/12/2026 | Webhook SePay CLI thử nghiệm đã ghi nhận PAID trong PostgreSQL. Chờ xác nhận trạng thái trên tab Web của chủ dự án |
 | QHS-033 — OAuth theo provider | FR-OAUTH-001 | backend identity/; frontend auth/ | Provider/linking được duyệt; không takeover khi email trùng; state/nonce/redirect theo protocol | Cancel/error; email collision; forged state; takeover regression | QHS-024; DEC-004/015 | DoD-C; chia theo provider và linking flow |
 | QHS-034 — Voucher mở rộng ngoài MVP DEC-015 | FR-VOU-001; BR-009 | backend promotions/orders; frontend checkout/admin | Cap/min/validity/stacking/usage/refund rõ; server tính, quota atomic | Quota concurrency PostgreSQL; expired; rounding/cap; retry không tăng usage | QHS-024; DEC-009/015 | DoD-C; subtask rules/API/UI có evidence |
 | QHS-035 — Review sau mua | FR-REV-001; BR-004 | backend reviews/; frontend product/account/admin | Eligibility/order item/uniqueness/moderation được chốt; chỉ owner đủ điều kiện | Chưa mua/đơn hủy; duplicate; ownership; XSS; moderation audit | QHS-024; DEC-015 | DoD-C; tách review API/UI/moderation |
@@ -79,6 +79,8 @@ Khi làm task, ghi owner, trạng thái, AC đã kiểm, lệnh/môi trường/D
 ## Sau P0 theo DEC-016
 
 QHS-031 — Đổi mật khẩu (FR-AUTH-001, M01, NFR-SEC-002). QHS-031-AC1 yêu cầu mật khẩu hiện tại, kiểm chính sách và thu hồi phiên cũ. Phạm vi identity và account/security; phụ thuộc QHS-005/006. Test mật khẩu sai/yếu và phiên sau đổi. DoD-C. Không chặn QHS-024.
+
+05/12/2026 · QHS-008/QHS-018 · FR-USER-001/FR-CHK-001 · QHS-008-AC1 chọn và khôi phục địa giới khi thêm/sửa địa chỉ. QHS-018-AC1 dùng lại địa chỉ đã lưu và gửi khu vực vào snapshot. Phạm vi form và đơn hàng Web, phụ thuộc DEC-014 và API địa chỉ hiện hữu. Danh mục lưu cục bộ trong gói npm và tải khi mở form. Windows · `npx vitest run` PASS 35/35, `npm run build` PASS. Không có migration. Chưa kiểm tra trực quan trên thiết bị thật.
 
 ## Việc mở rộng sau nghiệm thu P0
 
@@ -168,6 +170,13 @@ Phạm vi `apps/analytics`, `AdminDashboardPage`, CSS, service và test. `python
 
 - QHS-011.2 — Logo Web Customer/Admin · 01/12/2026 · **Review** · NFR-UX-001, UI-C01/A01/A02 · Phụ thuộc giao diện QHS-011 và layout Admin hiện có. QHS-011.2-AC1 yêu cầu ảnh Designer hiện thay logo ở header/footer, trang đăng nhập/đăng ký khách, trang đăng nhập quản trị và sidebar Admin. QHS-011.2-AC2 yêu cầu khung tròn giữ tỷ lệ gốc. Phạm vi `frontend/src` và tài liệu, baseline `86fe324`, Windows và Chrome, không cần DB để kiểm bố cục. **PASS** `npx.cmd vitest run` 32/32, `npm.cmd run build`, Prettier trên file đã sửa, Chrome Customer và các trang auth ở 320/390/768/1440 px, sidebar ở 320/1440 px với phiên kiểm thử. Không có migration hoặc thay đổi API. Rollback bằng cách hoàn nguyên thay đổi frontend của task.
 ### QHS-038 — Trợ lý mua sắm Web và Expo
+
+04/12/2026 · **Review** · QHS-038.2 · FR-AI-001 / FR-CAT-001 / FR-CART-001 /
+FR-CHK-001 / FR-ORD-001. QHS-038.2-AC1 Django xử lý câu rõ và giữ checkout
+qua quota/Redis outage. AC2 Redis đếm nguyên tử trên nhiều worker, provider
+fallback và circuit breaker. AC3 quản trị usage, cấu hình và hướng dẫn
+production. PostgreSQL 18.6 và Redis 7 local. Không có migration.
+[Kiểm thử hybrid và giới hạn bàn giao](06_Deployment/Shopping_Assistant.md).
 
 04/12/2026 · **Review** · QHS-038-AC1/AC2/AC3 · FR-AI-001 / FR-CAT-001 /
 FR-CART-001 / FR-CHK-001 / FR-ORD-001. Đồng bộ lựa chọn biến thể giữa chat,

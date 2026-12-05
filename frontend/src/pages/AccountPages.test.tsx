@@ -167,14 +167,27 @@ describe('AccountPages UI', () => {
     fireEvent.change(screen.getByLabelText('Số điện thoại'), {
       target: { value: '0912345678' },
     })
-    fireEvent.change(screen.getByLabelText('Địa chỉ'), {
-      target: { value: '123 Đường Số 1' },
+    fireEvent.change(await screen.findByLabelText('Tỉnh / Thành phố'), {
+      target: { value: 'Thành phố Hà Nội' },
     })
+    fireEvent.change(screen.getByLabelText('Phường / Xã'), {
+      target: { value: 'Phường Ba Đình' },
+    })
+    fireEvent.change(
+      screen.getByLabelText('Số nhà, tên đường hoặc thôn / ấp'),
+      {
+        target: { value: '123 Đường Số 1' },
+      },
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Lưu địa chỉ' }))
 
     await waitFor(() => {
-      expect(mockApi.createAddress).toHaveBeenCalled()
+      expect(mockApi.createAddress).toHaveBeenCalledWith(
+        expect.objectContaining({
+          area: { city: 'Thành phố Hà Nội', ward: 'Phường Ba Đình' },
+        }),
+      )
     })
   })
 })

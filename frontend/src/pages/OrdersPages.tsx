@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { mockApi, productImageUrl } from '../services/mockApi'
 import { formatVnd } from '../utils/format'
+import { formatOrderAddress } from '../utils/addressArea'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
 
@@ -241,7 +242,7 @@ export function OrderDetailPage() {
         total: Number(apiOrder.total),
         paymentMethod: apiOrder.payment_method?.toLowerCase() ?? 'cod',
         shippingAddress: apiOrder.address_snapshot
-          ? `${apiOrder.address_snapshot.receiver || ''} - ${apiOrder.address_snapshot.phone || ''} - ${apiOrder.address_snapshot.street || ''}`
+          ? formatOrderAddress(apiOrder.address_snapshot)
           : '',
         items: (apiOrder.items || []).map((it: any) => ({
           id: it.id,
@@ -398,7 +399,28 @@ export function OrderDetailPage() {
               : order.paymentMethod === 'bank_transfer' ||
                   order.paymentMethod === 'bank'
                 ? 'Chuyển khoản'
-                : 'VNPay Sandbox'}
+                : order.paymentMethod === 'sepay_sandbox'
+                  ? 'SePay Test mode'
+                  : 'VNPay Sandbox'}
+            {order.paymentMethod === 'sepay_sandbox' && (
+              <>
+                {' · '}
+                {apiOrder.payment_status === 'PAID'
+                  ? 'Đã thanh toán'
+                  : 'Chưa thanh toán'}
+                {apiOrder.payment_status === 'UNPAID' &&
+                  order.status !== 'cancelled' && (
+                    <>
+                      {' · '}
+                      <Link
+                        to={`/order-success?order=${encodeURIComponent(order.orderId)}`}
+                      >
+                        Theo dõi thanh toán
+                      </Link>
+                    </>
+                  )}
+              </>
+            )}
           </dd>
         </div>
         <div>
@@ -418,15 +440,19 @@ export function OrderDetailPage() {
         </div>
       </dl>
       <div className="order-actions">
-        {order.status === 'pending' && (
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => setCancelOpen(true)}
-          >
-            Hủy đơn
-          </Button>
-        )}
+        {order.status === 'pending' &&
+          !(
+            order.paymentMethod === 'sepay_sandbox' &&
+            apiOrder.payment_status === 'PAID'
+          ) && (
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setCancelOpen(true)}
+            >
+              Hủy đơn
+            </Button>
+          )}
         {(order.status === 'delivered' || order.status === 'completed') && (
           <>
             <Button type="button" onClick={() => navigate('/search')}>

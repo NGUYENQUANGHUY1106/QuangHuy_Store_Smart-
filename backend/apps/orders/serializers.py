@@ -63,8 +63,14 @@ class OrderStatusEventSerializer(serializers.ModelSerializer[OrderStatusEvent]):
 
 
 class OrderSerializer(serializers.ModelSerializer[Order]):
+    sepay = serializers.SerializerMethodField()
     items = OrderItemSerializer(many=True, read_only=True)
     status_history = OrderStatusEventSerializer(many=True, read_only=True)
+
+    def get_sepay(self, obj: Order) -> dict[str, str] | None:
+        if obj.payment_method != Order.PaymentMethod.SEPAY_SANDBOX:
+            return None
+        return {"code": obj.sepay.code, "account_number": obj.sepay.account_number}
 
     class Meta:
         model = Order
@@ -74,6 +80,7 @@ class OrderSerializer(serializers.ModelSerializer[Order]):
             "status",
             "payment_method",
             "payment_status",
+            "sepay",
             "currency",
             "subtotal",
             "discount",
