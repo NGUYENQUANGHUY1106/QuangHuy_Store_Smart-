@@ -7,11 +7,11 @@ types-channels==4.3.0.20250822
 django-cors-headers==4.9.0
 django-stubs==5.2.9
 django-stubs-ext==6.1.2
-djangorestframework==3.16.1
+djangorestframework==3.18.3
 djangorestframework-simplejwt==5.5.1
 PyJWT==2.15.1
 bcrypt==5.0.0
-Pillow==12.3.0
+Pillow==13.0.0
 djangorestframework-stubs==3.16.9
 iniconfig==2.3.1
 librt==0.16.0
