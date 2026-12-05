@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+from secrets import token_urlsafe
 
 import pytest
 
@@ -38,3 +39,39 @@ def test_debug_off_rejects_weak_signing_secret() -> None:
     assert result.returncode != 0
     assert "Non-debug settings require a strong key" in result.stderr
     assert "weak-test-key" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("debug", "sslmode", "expected"),
+    [
+        ("true", "require", False),
+        ("false", "prefer", False),
+        ("false", "require", True),
+    ],
+)
+def test_production_settings_disable_demo_payments(
+    debug: str, sslmode: str, expected: bool
+) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from config.settings import PAYMENT_SANDBOX_ENABLED; "
+            "assert PAYMENT_SANDBOX_ENABLED is False",
+        ],
+        env={
+            **os.environ,
+            "APP_ENV": "production",
+            "DJANGO_DEBUG": debug,
+            "DJANGO_SECRET_KEY": token_urlsafe(64),
+            "DJANGO_ALLOWED_HOSTS": "shop.example.test",
+            "POSTGRES_SSLMODE": sslmode,
+            "PAYMENT_SANDBOX_ENABLED": "true",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode == 0) == expected
+    if not expected:
+        assert "Production requires DEBUG off and PostgreSQL TLS" in result.stderr

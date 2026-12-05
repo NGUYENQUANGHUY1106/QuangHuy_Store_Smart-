@@ -2,13 +2,33 @@ from decimal import Decimal
 
 import pytest
 from django.test import Client
+from django.test.utils import override_settings
 from django.urls import reverse
 
 from apps.cart.models import Cart, CartItem
 from apps.catalog.models import InventoryBalance, InventoryMovement, ProductImage
 from apps.identity.models import User
+from apps.orders.models import CheckoutRequest
 from apps.vouchers.models import Voucher
 from tests.auth_headers import auth_headers
+
+
+@pytest.mark.django_db
+@override_settings(PAYMENT_SANDBOX_ENABLED=False)
+@pytest.mark.parametrize("method", ["BANK_TRANSFER", "VNPAY_SANDBOX", "SEPAY_SANDBOX"])
+def test_disabled_demo_payment_cannot_create_order(client: Client, method: str) -> None:
+    user = User.objects.create_user(username="sandbox-disabled")
+    response = client.post(
+        "/checkout/orders",
+        {"payment_method": method},
+        content_type="application/json",
+        HTTP_IDEMPOTENCY_KEY="sandbox-disabled-test",
+        **auth_headers(user),
+    )
+    assert response.status_code == 400
+    assert "thử nghiệm" in str(response.json())
+    assert not user.orders.exists()
+    assert not CheckoutRequest.objects.filter(user=user).exists()
 
 
 @pytest.mark.django_db

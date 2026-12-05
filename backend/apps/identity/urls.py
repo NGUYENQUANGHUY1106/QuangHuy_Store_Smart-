@@ -1,5 +1,4 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 
 from .admin_views import AdminUserDetail, AdminUserList
 from .avatar_views import ProfileAvatarImageView, ProfileAvatarView
@@ -10,6 +9,7 @@ from .views import (
     LogoutView,
     MeView,
     RegisterView,
+    ThrottledRefreshView,
 )
 
 urlpatterns = [
@@ -18,7 +18,7 @@ urlpatterns = [
     path("auth/register", RegisterView.as_view()),
     path("auth/login", LoginView.as_view()),
     path("auth/logout", LogoutView.as_view()),
-    path("auth/refresh", TokenRefreshView.as_view()),
+    path("auth/refresh", ThrottledRefreshView.as_view()),
     path("auth/me", MeView.as_view()),
     path("auth/me/avatar", ProfileAvatarView.as_view()),
     path(

@@ -1,9 +1,47 @@
 import pytest
 from django.contrib.auth.hashers import identify_hasher
 from django.test import Client
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.identity.models import User
 from tests.auth_headers import auth_headers
+
+
+@pytest.mark.django_db
+def test_login_rate_limit_uses_normalized_account(client: Client) -> None:
+    for attempt in range(9):
+        result = client.post(
+            "/auth/login",
+            {
+                "email": "Limit@example.test" if attempt % 2 else "limit@example.test",
+                "password": "InvalidExample123",
+            },
+            content_type="application/json",
+            REMOTE_ADDR=f"192.0.2.{attempt + 1}",
+        )
+        assert result.status_code == (400 if attempt < 8 else 429)
+    assert 1 <= int(result.headers["Retry-After"]) <= 60
+
+
+@pytest.mark.django_db
+def test_password_change_invalidates_access_and_refresh_tokens(client: Client) -> None:
+    user = User.objects.create_user(
+        username="revoked@example.test",
+        email="revoked@example.test",
+        password="OldExamplePass123",
+    )
+    headers = auth_headers(user)
+    refresh = str(RefreshToken.for_user(user))
+    assert client.get("/auth/me", **headers).status_code == 200
+    user.set_password("ReplacementExample123")
+    user.save(update_fields=["password"])
+    assert client.get("/auth/me", **headers).status_code == 401
+    assert (
+        client.post(
+            "/auth/refresh", {"refresh": refresh}, content_type="application/json"
+        ).status_code
+        == 401
+    )
 
 
 @pytest.mark.django_db

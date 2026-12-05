@@ -17,6 +17,10 @@ backend/staticfiles/
 backend/media/
 backend/.foundation-pg-path
 *.log
+*.dump
+*.backup
+*.dump.gpg
+.secrets/
 .DS_Store
 Thumbs.db
 ~$*
