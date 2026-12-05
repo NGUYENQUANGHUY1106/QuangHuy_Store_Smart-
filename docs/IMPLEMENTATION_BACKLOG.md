@@ -80,6 +80,8 @@ Khi làm task, ghi owner, trạng thái, AC đã kiểm, lệnh/môi trường/D
 
 QHS-031 — Đổi mật khẩu (FR-AUTH-001, M01, NFR-SEC-002). QHS-031-AC1 yêu cầu mật khẩu hiện tại, kiểm chính sách và thu hồi phiên cũ. Phạm vi identity và account/security; phụ thuộc QHS-005/006. Test mật khẩu sai/yếu và phiên sau đổi. DoD-C. Không chặn QHS-024.
 
+05/12/2026 · QHS-008/QHS-018 · FR-USER-001/FR-CHK-001 · QHS-008-AC1 chọn và khôi phục địa giới khi thêm/sửa địa chỉ. QHS-018-AC1 dùng lại địa chỉ đã lưu và gửi khu vực vào snapshot. Phạm vi form và đơn hàng Web, phụ thuộc DEC-014 và API địa chỉ hiện hữu. Danh mục lưu cục bộ trong gói npm và tải khi mở form. Windows · `npx vitest run` PASS 35/35, `npm run build` PASS. Không có migration. Chưa kiểm tra trực quan trên thiết bị thật.
+
 ## Việc mở rộng sau nghiệm thu P0
 
 QHS-009.1 — Import catalog thật, FR-CAT-001 / FR-INV-001, BR-001/003. QHS-009.1-AC1 yêu cầu import tăng dần qua ba nhóm theo DEC-006/014 và phê duyệt 23/11/2026, ảnh đúng mẫu/phối màu trong PostgreSQL và biến thể mới có SKU/size/tồn đối soát được. Phạm vi catalog storage/API/management command và gallery React; phụ thuộc QHS-009/010/015. **Review**. Đã nhập 23 ảnh WebP duy nhất cho 11 sản phẩm ở ba nhóm, API ảnh 23/23 trả 200, Chrome hiển thị 8/8 thẻ danh mục giày. 80 SKU được seed khớp sổ kho. Một số mẫu yêu cầu và màu cũ còn thiếu nguồn ảnh chính xác. [Evidence](06_Deployment/Real_Catalog_Seed.md)
@@ -168,6 +170,13 @@ Phạm vi `apps/analytics`, `AdminDashboardPage`, CSS, service và test. `python
 
 - QHS-011.2 — Logo Web Customer/Admin · 01/12/2026 · **Review** · NFR-UX-001, UI-C01/A01/A02 · Phụ thuộc giao diện QHS-011 và layout Admin hiện có. QHS-011.2-AC1 yêu cầu ảnh Designer hiện thay logo ở header/footer, trang đăng nhập/đăng ký khách, trang đăng nhập quản trị và sidebar Admin. QHS-011.2-AC2 yêu cầu khung tròn giữ tỷ lệ gốc. Phạm vi `frontend/src` và tài liệu, baseline `86fe324`, Windows và Chrome, không cần DB để kiểm bố cục. **PASS** `npx.cmd vitest run` 32/32, `npm.cmd run build`, Prettier trên file đã sửa, Chrome Customer và các trang auth ở 320/390/768/1440 px, sidebar ở 320/1440 px với phiên kiểm thử. Không có migration hoặc thay đổi API. Rollback bằng cách hoàn nguyên thay đổi frontend của task.
 ### QHS-038 — Trợ lý mua sắm Web và Expo
+
+04/12/2026 · **Review** · QHS-038.2 · FR-AI-001 / FR-CAT-001 / FR-CART-001 /
+FR-CHK-001 / FR-ORD-001. QHS-038.2-AC1 Django xử lý câu rõ và giữ checkout
+qua quota/Redis outage. AC2 Redis đếm nguyên tử trên nhiều worker, provider
+fallback và circuit breaker. AC3 quản trị usage, cấu hình và hướng dẫn
+production. PostgreSQL 18.6 và Redis 7 local. Không có migration.
+[Kiểm thử hybrid và giới hạn bàn giao](06_Deployment/Shopping_Assistant.md).
 
 04/12/2026 · **Review** · QHS-038-AC1/AC2/AC3 · FR-AI-001 / FR-CAT-001 /
 FR-CART-001 / FR-CHK-001 / FR-ORD-001. Đồng bộ lựa chọn biến thể giữa chat,

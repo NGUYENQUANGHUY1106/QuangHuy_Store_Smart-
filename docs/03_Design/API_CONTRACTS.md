@@ -9,7 +9,7 @@ Các bảng thiết kế ở phần dưới ghi cả endpoint mục tiêu. Dùng
 | Domain | Route đã có | Request / response chính |
 |---|---|---|
 | Auth | POST /auth/register, /auth/login, /auth/refresh, /auth/logout | Email/password và display_name tùy chọn khi tạo, hoặc refresh token khi rotate/logout. Register 201, login/refresh 200, logout 204; invalid credential/token 400/401 tùy endpoint. Role chỉ đọc. |
-| Hồ sơ và địa chỉ | GET/PATCH /auth/me; GET/POST /addresses; GET/PATCH/DELETE /addresses/{id} | U owner, address `receiver,phone,street,area,is_default`. Address list phân trang DRF, frontend lấy mọi trang từ API cùng origin. Owner khác nhận 404. MVP nhập địa chỉ tay theo DEC-014. |
+| Hồ sơ và địa chỉ | GET/PATCH /auth/me; GET/POST /addresses; GET/PATCH/DELETE /addresses/{id} | U owner, address `receiver,phone,street,area,is_default`. Address list phân trang DRF, frontend lấy mọi trang từ API cùng origin. Owner khác nhận 404. Web nhập số nhà/đường vào `street` và chọn tên tỉnh/thành, phường/xã vào `area.city`, `area.ward`; địa chỉ trước 01/07/2025 có thêm `area.district`. API tiếp tục hỗ trợ bản ghi cũ không có địa giới. Checkout chép khu vực vào snapshot đơn. |
 
 Đăng nhập, đăng ký và `/auth/me` trả `full_name` chỉ đọc từ hồ sơ, có thể rỗng cho tài khoản cũ, cùng `display_name` dùng để trình bày và `avatar_url`. Khi chưa có họ tên, tên hiển thị dùng username, bỏ phần miền nếu username là email. Ghi họ tên qua `display_name`, kiểm giá trị chứa email và chuẩn hóa khoảng trắng.
 | Catalog | GET /categories, /brands, /products, /products/{slug}, /search/suggestions | G. Danh sách theo DRF page; filter q/category/brand/size/color/min_price/max_price/in_stock/sort; chi tiết chỉ published và variants active. |
@@ -150,6 +150,7 @@ Job `{id,variant_id,status,created_at,expires_at,error_code?,model_version?,inpu
 | OAuth / FR-OAUTH-001 | identity routes §2; linking contract chỉ hoàn thiện provider-specific sau quyết định; không bật placeholder |
 | Email/expiry / FR-BG-001/002 | Job nội bộ, không public endpoint kích hoạt arbitrary; staff retry nếu có endpoint phải có permission/audit, không gửi trùng |
 | Assistant / FR-AI-001 | `GET /shopping-assistant`, `POST /shopping-assistant`. Khách theo UUID hội thoại, tài khoản có kiểm chủ sở hữu. `POST` nhận tin nhắn hoặc lựa chọn `product,variant_id,quantity`. Trả `selection,selection_card,shipping_choices,checkout_preview`; `cart_changed` khi đã thêm thật. Xác nhận COD dùng `checkout_confirmation`; báo giá cũ trả 409. [Chi tiết](../06_Deployment/Shopping_Assistant.md) |
+| Assistant Admin / FR-AI-001 | `GET /admin/shopping-assistant` yêu cầu ADMIN. Thêm `ai_usage` gồm số lượt theo provider, token, lỗi, thời gian phản hồi, tỷ lệ fallback và tạo COD. Khi Redis không đọc được, trả `ai_usage.unavailable`; danh sách hội thoại và quản trị vẫn hoạt động. `ai_available` trong response khách phản ánh provider đã bật và có cấu hình, có thể tạm hết hạn mức. |
 
 QHS-032 dùng SePay Test mode với checkout hiện có và `POST /payments/webhooks/sepay-test`. Xem [contract SePay Test mode](../06_Deployment/SePay_Test_Mode.md) để biết các trường thêm vào checkout/đơn hàng, phản hồi webhook và điều kiện nghiệm thu. OAuth và cấu hình thanh toán Live cần thiết kế riêng. API user management/settings/banner/wishlist/support chỉ thêm sau FR/scope được duyệt.
 
