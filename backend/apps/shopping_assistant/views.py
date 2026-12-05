@@ -1,4 +1,5 @@
 import re
+import time
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -18,11 +19,12 @@ from apps.identity.models import Address, User
 from apps.identity.permissions import IsAdminRole
 from apps.orders.models import Order
 
-from .agent import assistant_turn
+from .agent import assistant_turn, cart_reply
+from .ai_runtime import enabled, public_answer, record, usage
 from .catalog import normalize, search_cards
 from .checkout import ADDRESS_FIELD, BUY, CONFIRM, STATUS, advance
 from .models import AssistantSettings, Conversation, Message, conversation_cutoff
-from .provider import redact
+from .provider import AiTrace, redact, remote_configured
 from .selection import (
     CART,
     CART_REQUEST,
@@ -57,6 +59,7 @@ def settings_data(config: AssistantSettings) -> dict[str, Any]:
         "greeting": config.greeting,
         "suggestions": config.suggestions or SUGGESTIONS,
         "policies": config.policies,
+        "ai_available": remote_configured(),
     }
 
 
@@ -152,6 +155,31 @@ class TurnSerializer(serializers.Serializer[dict[str, Any]]):
     new = serializers.BooleanField(default=False)
 
 
+CART_READ = re.compile(r"^(?:xem |mo |cho toi xem )?gio hang(?: cua toi| cua minh)?$")
+CART_QUOTE = re.compile(
+    r"^(?:tinh |xem |kiem tra )?(?:tong tien|tong gia|phi van chuyen|phi ship)"
+    r"(?: gio hang| cua gio| cua gio hang| bao nhieu)?$"
+)
+COMPLEX = re.compile(
+    r"\b(?:tu van|so sanh|tai sao|vi sao|nen chon|khac nhau|hop voi|"
+    r"chan be|da bong the nao)\b"
+)
+
+
+def ai_actor(request: Request, user: User | None) -> str:
+    if user is not None:
+        return f"user:{user.pk}"
+    # REMOTE_ADDR remains authoritative unless the operator sets trusted proxy hops.
+    from django.conf import settings
+
+    proxies = settings.ASSISTANT_PROXY_HOPS
+    peer = request.META.get("REMOTE_ADDR", "")
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")
+    if proxies and len(forwarded) >= proxies:
+        peer = forwarded[-proxies].strip()
+    return f"guest:{peer}"
+
+
 def reply(
     request: Request,
     config: AssistantSettings,
@@ -224,7 +252,7 @@ def reply(
         return answer, [], context, False, not order
     if any(word in plain for word in ("chinh sach", "doi tra", "bao hanh")):
         return (
-            config.policies
+            public_answer("policies", config.policies)
             or "Cửa hàng chưa công bố nội dung này trong trợ lý. "
             "Bạn có thể chọn Gặp nhân viên.",
             [],
@@ -268,6 +296,8 @@ def reply(
         plain,
     )
     catalog_question = availability.group(1) if availability else plain
+    catalog_question = re.sub(r"^(?:hoi )?gia (?:cua )?", "", catalog_question)
+    catalog_question = re.sub(r"\s+(?:gia )?bao nhieu$", "", catalog_question)
     catalog_question = re.sub(
         r"(?:\s+(?:khong|ko|k|hong|khong a|ko a|khong ban|ko ban|khong vay))+$",
         "",
@@ -459,6 +489,10 @@ class ConversationView(APIView):
             owner=owner(request)
         )
         customer = owner(request)
+        started = time.monotonic()
+        trace = AiTrace(ai_actor(request, customer))
+        used_ai = False
+        consult = False
         incoming = data.get("text", "")
         plain = normalize(incoming)
         previous = conversation.context
@@ -529,7 +563,16 @@ class ConversationView(APIView):
         ):
             incoming = "Xác nhận đặt hàng"
             plain = normalize(incoming)
-        checkout_input = in_checkout and not cart and not selection_only and not online
+        cart_read = bool(CART_READ.fullmatch(plain))
+        cart_quote = bool(CART_QUOTE.fullmatch(plain))
+        checkout_input = (
+            in_checkout
+            and not cart
+            and not selection_only
+            and not online
+            and not cart_read
+            and not cart_quote
+        )
         automatic = not conversation.support_requested and (
             checkout_input or plain in CONFIRM
         )
@@ -573,19 +616,47 @@ class ConversationView(APIView):
                     )
                 )
             )
-            result = (
-                assistant_turn(provider_text, previous, config.policies, customer)
-                if data["use_ai"]
+            local = reply(
+                request, config, data, previous, conversation.support_requested
+            )
+            if (cart_read or cart_quote) and not conversation.support_requested:
+                action = "cart" if customer else "login"
+                local = (
+                    cart_reply(customer, cart_quote)
+                    if customer
+                    else "Bạn cần đăng nhập để xem giỏ hàng của mình.",
+                    [],
+                    previous,
+                    False,
+                    False,
+                )
+            consult = bool(
+                data["use_ai"]
+                and remote_configured()
                 and provider_text
                 and not data.get("product")
                 and not conversation.support_requested
                 and not private
+                and not action
+                and (local[4] or COMPLEX.search(plain) or CART_REQUEST.search(plain))
+            )
+            result = (
+                assistant_turn(
+                    provider_text, previous, config.policies, customer, trace
+                )
+                if consult
                 else None
             )
+            used_ai = result is not None
             if result is None:
-                text, cards, context, support, unresolved = reply(
-                    request, config, data, previous, conversation.support_requested
-                )
+                text, cards, context, support, unresolved = local
+                if consult and not enabled("AI_LOCAL_FALLBACK_ENABLED", True):
+                    text, cards, context, unresolved = (
+                        "Tư vấn AI đang tạm gián đoạn. Bạn có thể chọn Gặp nhân viên.",
+                        [],
+                        previous,
+                        True,
+                    )
                 if cards and spoken_quantity(plain) is not None and BUY.search(plain):
                     context["checkout_requested"] = True
                     if not context.get("variant_id"):
@@ -598,7 +669,12 @@ class ConversationView(APIView):
                     context = dict(previous)
                 if not support:
                     if context.get("slug") == previous.get("slug"):
-                        context = {**previous, **context}
+                        preserved = {
+                            key: previous[key]
+                            for key in ("size", "color")
+                            if previous.get(key) and not context.get(key)
+                        }
+                        context = {**previous, **context, **preserved}
                     elif not context.get("slug"):
                         context = {
                             **previous,
@@ -614,6 +690,10 @@ class ConversationView(APIView):
             else:
                 text, cards, context, action = result
                 support, unresolved = False, False
+        if cards:
+            context["ai_products"] = [
+                {"slug": card["slug"], "name": card["name"]} for card in cards[:6]
+            ]
         agent_cart = context.pop("cart_requested", False)
         if agent_cart and CART_REQUEST.search(plain):
             cart = True
@@ -624,7 +704,7 @@ class ConversationView(APIView):
             and not online
         )
         with transaction.atomic():
-            if customer and (automatic or local_selection or ready):
+            if customer and (automatic or local_selection or ready or cart):
                 User.objects.select_for_update().only("pk").get(pk=customer.pk)
             locked = Conversation.objects.select_for_update().get(pk=conversation.pk)
             if locked.revision != conversation.revision:
@@ -757,6 +837,24 @@ class ConversationView(APIView):
             locked.save(
                 update_fields=["context", "support_requested", "revision", "updated_at"]
             )
+        confirmation_attempt = bool(in_checkout and plain in CONFIRM)
+        record(
+            messages=1,
+            local=int(not used_ai or trace.cache_hit),
+            ai=int(used_ai and not trace.cache_hit),
+            cache_hits=int(trace.cache_hit),
+            fallback=int(trace.fallback or (consult and not used_ai)),
+            confirmations=int(confirmation_attempt),
+            orders=int(
+                bool(
+                    confirmation_attempt
+                    and not context.get("checkout")
+                    and context.get("last_order") != previous.get("last_order")
+                    and context.get("last_order")
+                )
+            ),
+            ms=round((time.monotonic() - started) * 1000),
+        )
         return Response(
             {
                 **snapshot(locked, customer_view=True),
@@ -791,6 +889,7 @@ class AdminAssistantView(APIView):
             {
                 **settings_data(config),
                 "total": rows.count(),
+                "ai_usage": usage(),
                 "orders": messages.filter(role="order")
                 .values("text")
                 .distinct()

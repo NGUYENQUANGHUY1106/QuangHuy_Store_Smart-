@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env", override=False)
 
 
+
 def required(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
@@ -107,6 +108,8 @@ SIMPLE_JWT = {
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
 }
+ASSISTANT_AI_REQUIRE_REDIS = not DEBUG
+ASSISTANT_PROXY_HOPS = max(0, int(os.getenv("AI_TRUSTED_PROXY_HOPS", "0")))
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-assistant-conversation")
 CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ALLOWED_ORIGINS")
@@ -126,6 +129,8 @@ SESSION_SAVE_EVERY_REQUEST = False
 CSRF_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_SSL_REDIRECT = not DEBUG
+if os.getenv("DJANGO_TRUST_PROXY_HTTPS", "").lower() == "true":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"

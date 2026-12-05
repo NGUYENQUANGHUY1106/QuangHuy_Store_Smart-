@@ -55,11 +55,13 @@ Mở `http://127.0.0.1:8000/health`: kết nối PostgreSQL + SELECT 1 thành c�
 
 ### Trợ lý mua sắm trên Web và Expo
 
-Tùy chọn Gemini dùng `SHOP_ASSISTANT_GEMINI_KEY` và
-`SHOP_ASSISTANT_GEMINI_MODEL` trong `backend/.env`. Đặt
-`SHOP_ASSISTANT_AI_REQUESTS_PER_DAY` để giới hạn số lần gọi. Khởi động lại
-backend và bật **Dùng Gemini cho tư vấn** trong trợ lý.
-[Xem hướng dẫn cấu hình, các công cụ và luồng COD](docs/06_Deployment/Shopping_Assistant.md).
+Giỏ và đặt COD chạy bằng Django. Với yêu cầu tư vấn khó, bật **Dùng AI để
+tư vấn**. Cấu hình provider chỉ trên backend, dùng `GEMINI_API_KEY` và
+`GEMINI_MODEL` hoặc các biến `SHOP_ASSISTANT_GEMINI_*` cũ. Khi chạy nhiều
+worker, đặt `REDIS_URL` để chia sẻ hạn mức, circuit breaker và số liệu.
+Web và Expo dùng chung API.
+[Xem cấu hình và bảng kiểm production](docs/06_Deployment/Shopping_Assistant.md).
+
 
 ## Chạy riêng Web trong chế độ HMR
 
