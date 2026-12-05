@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { mockApi, productImageUrl } from '../services/mockApi'
 import { formatVnd } from '../utils/format'
+import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
 
@@ -31,7 +32,7 @@ type CatalogOption = { id: string; name: string }
 
 export function AdminOrdersPage() {
   const navigate = useNavigate()
-  const [apiOrders, setApiOrders] = useState<any[] | null>(null)
+  const [apiOrders, setApiOrders] = useState<AdminOrderResponse[]>([])
   const [status, setStatus] = useState('all')
   const [query, setQuery] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -54,17 +55,7 @@ export function AdminOrdersPage() {
       })
       .then((data) => {
         if (data && Array.isArray(data.results)) {
-          setApiOrders(
-            data.results.map((ord: any) => ({
-              id: ord.number || ord.id,
-              orderId: ord.id,
-              version: ord.version,
-              status: ord.status.toLowerCase(),
-              createdAt: ord.created_at ? ord.created_at.slice(0, 10) : '',
-              customer: ord.address_snapshot?.receiver || 'Khách hàng',
-              total: Number(ord.total),
-            })),
-          )
+          setApiOrders(data.results)
         }
       })
       .catch(() => {
@@ -75,8 +66,6 @@ export function AdminOrdersPage() {
   useEffect(() => {
     loadOrders()
   }, [status, query])
-
-  const orderList = apiOrders ?? []
 
   const handleStatusChange = (
     orderId: string,
@@ -153,25 +142,35 @@ export function AdminOrdersPage() {
                 <th>Khách hàng</th>
                 <th>Tổng tiền</th>
                 <th>Trạng thái</th>
+                <th scope="col">Thanh toán</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              {orderList.map((order) => (
+              {apiOrders.map((order) => (
                 <tr key={order.id}>
                   <td>
-                    <strong>{order.id}</strong>
+                    <strong>{order.number || order.id}</strong>
                   </td>
-                  <td>{order.createdAt}</td>
-                  <td>{order.customer}</td>
-                  <td>{formatVnd(order.total)}</td>
+                  <td>{order.created_at?.slice(0, 10)}</td>
+                  <td>{order.address_snapshot?.receiver || 'Khách hàng'}</td>
+                  <td>{formatVnd(Number(order.total))}</td>
+                  <td>
+                    {order.payment_status === 'PAID' ? (
+                      <Badge tone="success">Đã thanh toán</Badge>
+                    ) : order.payment_status === 'UNPAID' ? (
+                      <Badge tone="danger">Chưa thanh toán</Badge>
+                    ) : (
+                      <Badge>Chưa rõ</Badge>
+                    )}
+                  </td>
                   <td>
                     <select
                       className="admin-status-select"
-                      value={order.status}
+                      value={order.status.toLowerCase()}
                       onChange={(event) =>
                         handleStatusChange(
-                          order.id,
+                          order.number || order.id,
                           event.target.value,
                           order.version,
                         )
@@ -188,7 +187,9 @@ export function AdminOrdersPage() {
                     <button
                       type="button"
                       className="admin-link-button"
-                      onClick={() => navigate(`/admin/orders/${order.id}`)}
+                      onClick={() =>
+                        navigate(`/admin/orders/${order.number || order.id}`)
+                      }
                     >
                       Chi tiết
                     </button>
@@ -260,6 +261,7 @@ type AdminOrderResponse = {
   version: number
   status: string
   created_at?: string
+  payment_status?: string
   total: string
   address_snapshot?: { note?: string }
   items?: {

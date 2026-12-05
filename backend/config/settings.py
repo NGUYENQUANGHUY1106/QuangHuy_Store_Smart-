@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env", override=False)
 
+SEPAY_TEST_ACCOUNT_NUMBER = os.getenv("SEPAY_TEST_ACCOUNT_NUMBER", "").strip()
+SEPAY_TEST_WEBHOOK_SECRET = os.getenv("SEPAY_TEST_WEBHOOK_SECRET", "").strip()
 
 
 def required(name: str) -> str:

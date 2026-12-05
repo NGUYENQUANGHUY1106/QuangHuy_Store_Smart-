@@ -43,6 +43,7 @@ class Order(models.Model):
         COD = "COD", "COD"
         BANK_TRANSFER = "BANK_TRANSFER", "Bank transfer"
         VNPAY_SANDBOX = "VNPAY_SANDBOX", "VNPay sandbox"
+        SEPAY_SANDBOX = "SEPAY_SANDBOX", "SePay Test mode"
 
     class PaymentStatus(models.TextChoices):
         UNPAID = "UNPAID", "Unpaid"
@@ -97,6 +98,20 @@ class Order(models.Model):
             CheckConstraint(condition=Q(shipping__gte=0), name="order_shipping_gte_0"),
             CheckConstraint(condition=Q(total__gte=0), name="order_total_gte_0"),
         ]
+
+
+class SePayPayment(models.Model):
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="sepay")
+    code = models.CharField(max_length=11, unique=True)
+    account_number = models.CharField(max_length=32)
+
+
+class SePayReceipt(models.Model):
+    transaction_id = models.PositiveBigIntegerField(primary_key=True)
+    payment = models.ForeignKey(SePayPayment, on_delete=models.PROTECT)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    outcome = models.CharField(max_length=24)
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class OrderItem(models.Model):

@@ -71,6 +71,7 @@ export function CheckoutPage() {
     token: string
   }>()
   const [quoteError, setQuoteError] = useState('')
+    sepayAvailable: boolean
   const [refreshQuote, setRefreshQuote] = useState(0)
   const userId = user?.id
 
@@ -102,6 +103,10 @@ export function CheckoutPage() {
           token: quote_token,
         })
       })
+          sepayAvailable:
+            response.sepay_available === true &&
+            Number.isInteger(amounts[3]) &&
+            amounts[3] > 0,
       .catch((failure) => {
         if (active)
           setQuoteError(
@@ -125,7 +130,7 @@ export function CheckoutPage() {
   ])
 
   const [payment, setPayment] = useState<
-    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX'
+    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX' | 'SEPAY_SANDBOX'
   >('COD')
   const [selectedAddressId, setSelectedAddressId] = useState<string>('')
   const [nameInput, setName] = useState<string | null>(null)
@@ -160,6 +165,7 @@ export function CheckoutPage() {
   const submitOrder = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (inFlight.current || !pricing) return
+    if (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable) return
     inFlight.current = true
     setSubmitting(true)
     setErrorMessage('')
@@ -417,6 +423,20 @@ export function CheckoutPage() {
               <label>
                 <input
                   type="radio"
+              {pricing?.sepayAvailable && (
+                <label>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={payment === 'SEPAY_SANDBOX'}
+                    onChange={() => setPayment('SEPAY_SANDBOX')}
+                  />
+                  <span>
+                    <strong>SePay Test mode</strong>
+                    <small>Thử xác nhận giao dịch tự động bằng SePay</small>
+                  </span>
+                </label>
+              )}
                   name="payment"
                   checked={payment === 'BANK_TRANSFER'}
                   onChange={() => setPayment('BANK_TRANSFER')}
@@ -518,7 +538,12 @@ export function CheckoutPage() {
           <Button
             size="lg"
             type="submit"
-            disabled={submitting || !pricing || (!direct && busy)}
+            disabled={
+              submitting ||
+              !pricing ||
+              (!direct && busy) ||
+              (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable)
+            }
           >
             {submitting ? 'Đang tạo đơn hàng...' : 'Đặt hàng ngay'}
           </Button>

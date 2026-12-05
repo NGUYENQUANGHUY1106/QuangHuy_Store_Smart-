@@ -398,7 +398,28 @@ export function OrderDetailPage() {
               : order.paymentMethod === 'bank_transfer' ||
                   order.paymentMethod === 'bank'
                 ? 'Chuyển khoản'
-                : 'VNPay Sandbox'}
+                : order.paymentMethod === 'sepay_sandbox'
+                  ? 'SePay Test mode'
+                  : 'VNPay Sandbox'}
+            {order.paymentMethod === 'sepay_sandbox' && (
+              <>
+                {' · '}
+                {apiOrder.payment_status === 'PAID'
+                  ? 'Đã thanh toán'
+                  : 'Chưa thanh toán'}
+                {apiOrder.payment_status === 'UNPAID' &&
+                  order.status !== 'cancelled' && (
+                    <>
+                      {' · '}
+                      <Link
+                        to={`/order-success?order=${encodeURIComponent(order.orderId)}`}
+                      >
+                        Theo dõi thanh toán
+                      </Link>
+                    </>
+                  )}
+              </>
+            )}
           </dd>
         </div>
         <div>
@@ -418,15 +439,19 @@ export function OrderDetailPage() {
         </div>
       </dl>
       <div className="order-actions">
-        {order.status === 'pending' && (
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={() => setCancelOpen(true)}
-          >
-            Hủy đơn
-          </Button>
-        )}
+        {order.status === 'pending' &&
+          !(
+            order.paymentMethod === 'sepay_sandbox' &&
+            apiOrder.payment_status === 'PAID'
+          ) && (
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={() => setCancelOpen(true)}
+            >
+              Hủy đơn
+            </Button>
+          )}
         {(order.status === 'delivered' || order.status === 'completed') && (
           <>
             <Button type="button" onClick={() => navigate('/search')}>

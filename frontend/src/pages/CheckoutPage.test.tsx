@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CheckoutPage } from './CheckoutPage'
@@ -46,6 +46,43 @@ describe('Checkout UI', () => {
     vi.spyOn(mockApi, 'getCart').mockResolvedValue({
       items: [
         {
+  it('waits for server confirmation before showing SePay as paid', async () => {
+    vi.useFakeTimers()
+    try {
+      const order = {
+        number: 'QHS-261205-000001',
+        total: '600000',
+        status: 'PENDING',
+        payment_method: 'SEPAY_SANDBOX',
+        sepay: { code: 'QHS12345678', account_number: '0000000001' },
+      }
+      const detail = vi
+        .spyOn(mockApi, 'getOrderDetail')
+        .mockResolvedValueOnce({ ...order, payment_status: 'UNPAID' })
+        .mockResolvedValueOnce({ ...order, payment_status: 'PAID' })
+      await act(async () => {
+        render(
+          <MemoryRouter initialEntries={['/order-success?order=order-id']}>
+            <OrderSuccessPage />
+          </MemoryRouter>,
+        )
+      })
+      expect(
+        screen.getByRole('heading', { name: 'Chờ thanh toán SePay' }),
+      ).toBeVisible()
+      expect(screen.getByText(order.sepay.code)).toBeVisible()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(
+        screen.getByRole('heading', { name: 'Đã thanh toán' }),
+      ).toBeVisible()
+      expect(detail).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
           id: 'line-uuid',
           variant_id: 'variant-1',
           sku: 'TEST-41',

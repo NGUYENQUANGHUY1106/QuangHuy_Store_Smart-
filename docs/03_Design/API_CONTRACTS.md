@@ -151,7 +151,7 @@ Job `{id,variant_id,status,created_at,expires_at,error_code?,model_version?,inpu
 | Email/expiry / FR-BG-001/002 | Job nội bộ, không public endpoint kích hoạt arbitrary; staff retry nếu có endpoint phải có permission/audit, không gửi trùng |
 | Assistant / FR-AI-001 | `GET /shopping-assistant`, `POST /shopping-assistant`. Khách theo UUID hội thoại, tài khoản có kiểm chủ sở hữu. `POST` nhận tin nhắn hoặc lựa chọn `product,variant_id,quantity`. Trả `selection,selection_card,shipping_choices,checkout_preview`; `cart_changed` khi đã thêm thật. Xác nhận COD dùng `checkout_confirmation`; báo giá cũ trả 409. [Chi tiết](../06_Deployment/Shopping_Assistant.md) |
 
-Các provider callbacks và OAuth details còn TBD là blocker thực, không phải sandbox integration đã hoàn tất. API user management/settings/banner/wishlist/support chỉ thêm sau FR/scope được duyệt.
+QHS-032 dùng SePay Test mode với checkout hiện có và `POST /payments/webhooks/sepay-test`. Xem [contract SePay Test mode](../06_Deployment/SePay_Test_Mode.md) để biết các trường thêm vào checkout/đơn hàng, phản hồi webhook và điều kiện nghiệm thu. OAuth và cấu hình thanh toán Live cần thiết kế riêng. API user management/settings/banner/wishlist/support chỉ thêm sau FR/scope được duyệt.
 
 ## 9. AC và kiểm chứng contract
 
