@@ -26,11 +26,21 @@ def env_list(name: str) -> list[str]:
 
 SECRET_KEY = required("DJANGO_SECRET_KEY")
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+PAYMENT_SANDBOX_ENABLED = (
+    APP_ENV != "production"
+    and os.getenv("PAYMENT_SANDBOX_ENABLED", str(DEBUG)).lower() == "true"
+)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
 if not DEBUG and (len(SECRET_KEY) < 50 or not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS):
     raise ImproperlyConfigured(
         "Non-debug settings require a strong key and explicit hosts"
     )
+if APP_ENV == "production" and (
+    DEBUG
+    or os.getenv("POSTGRES_SSLMODE") not in {"require", "verify-ca", "verify-full"}
+):
+    raise ImproperlyConfigured("Production requires DEBUG off and PostgreSQL TLS")
 
 INSTALLED_APPS = [
     "daphne",
@@ -101,6 +111,20 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
 }
+AUTH_TRUSTED_PROXY_HOPS = max(0, int(os.getenv("AUTH_TRUSTED_PROXY_HOPS", "0")))
+AUTH_TRUST_CLOUDFLARE_CLIENT_IP = (
+    os.getenv("AUTH_TRUST_CLOUDFLARE_CLIENT_IP", "").lower() == "true"
+)
+AUTH_REDIS_URL = os.getenv("AUTH_REDIS_URL", "").strip()
+if AUTH_REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": AUTH_REDIS_URL,
+            "KEY_PREFIX": "qhs",
+            "OPTIONS": {"socket_connect_timeout": 2, "socket_timeout": 2},
+        }
+    }
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
@@ -109,6 +133,7 @@ SIMPLE_JWT = {
     "UPDATE_LAST_LOGIN": True,
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
+    "CHECK_REVOKE_TOKEN": True,
 }
 ASSISTANT_AI_REQUIRE_REDIS = not DEBUG
 ASSISTANT_PROXY_HOPS = max(0, int(os.getenv("AI_TRUSTED_PROXY_HOPS", "0")))
@@ -134,6 +159,8 @@ SECURE_SSL_REDIRECT = not DEBUG
 if os.getenv("DJANGO_TRUST_PROXY_HTTPS", "").lower() == "true":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_HSTS_SECONDS = 0 if DEBUG else 31536000
+SECURE_HSTS_INCLUDE_SUBDOMAINS = APP_ENV == "production"
+SECURE_HSTS_PRELOAD = APP_ENV == "production"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

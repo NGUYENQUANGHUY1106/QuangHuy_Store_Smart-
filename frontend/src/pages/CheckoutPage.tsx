@@ -72,6 +72,7 @@ export function CheckoutPage() {
     total: number
     token: string
     sepayAvailable: boolean
+    paymentDemoAvailable: boolean
   }>()
   const [quoteError, setQuoteError] = useState('')
   const [refreshQuote, setRefreshQuote] = useState(0)
@@ -107,6 +108,7 @@ export function CheckoutPage() {
             response.sepay_available === true &&
             Number.isInteger(amounts[3]) &&
             amounts[3] > 0,
+          paymentDemoAvailable: response.payment_demo_available === true,
         })
       })
       .catch((failure) => {
@@ -156,6 +158,11 @@ export function CheckoutPage() {
   const email = emailInput ?? user?.email ?? ''
   const address = addressInput ?? savedAddress?.address ?? ''
   const area = areaInput ?? savedAddress?.area ?? {}
+  const paymentAvailable =
+    payment === 'COD' ||
+    (payment === 'SEPAY_SANDBOX'
+      ? pricing?.sepayAvailable
+      : pricing?.paymentDemoAvailable)
 
   const handleSelectAddress = (addrId: string) => {
     setSelectedAddressId(addrId)
@@ -168,7 +175,7 @@ export function CheckoutPage() {
   const submitOrder = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (inFlight.current || !pricing || !area.city || !area.ward) return
-    if (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable) return
+    if (!paymentAvailable) return
     inFlight.current = true
     setSubmitting(true)
     setErrorMessage('')
@@ -411,18 +418,22 @@ export function CheckoutPage() {
                   <small>Thanh toán bằng tiền mặt khi giao hàng tận nơi</small>
                 </span>
               </label>
-              <label>
-                <input
-                  type="radio"
-                  name="payment"
-                  checked={payment === 'BANK_TRANSFER'}
-                  onChange={() => setPayment('BANK_TRANSFER')}
-                />
-                <span>
-                  <strong>Chuyển khoản ngân hàng</strong>
-                  <small>Xác nhận mô phỏng, không thực hiện chuyển khoản</small>
-                </span>
-              </label>
+              {pricing?.paymentDemoAvailable && (
+                <label>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={payment === 'BANK_TRANSFER'}
+                    onChange={() => setPayment('BANK_TRANSFER')}
+                  />
+                  <span>
+                    <strong>Chuyển khoản ngân hàng</strong>
+                    <small>
+                      Xác nhận mô phỏng, không thực hiện chuyển khoản
+                    </small>
+                  </span>
+                </label>
+              )}
               {pricing?.sepayAvailable && (
                 <label>
                   <input
@@ -437,18 +448,20 @@ export function CheckoutPage() {
                   </span>
                 </label>
               )}
-              <label>
-                <input
-                  type="radio"
-                  name="payment"
-                  checked={payment === 'VNPAY_SANDBOX'}
-                  onChange={() => setPayment('VNPAY_SANDBOX')}
-                />
-                <span>
-                  <strong>VNPay Sandbox</strong>
-                  <small>Cổng thanh toán VNPay Sandbox (mô phỏng)</small>
-                </span>
-              </label>
+              {pricing?.paymentDemoAvailable && (
+                <label>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={payment === 'VNPAY_SANDBOX'}
+                    onChange={() => setPayment('VNPAY_SANDBOX')}
+                  />
+                  <span>
+                    <strong>VNPay Sandbox</strong>
+                    <small>Cổng thanh toán VNPay Sandbox (mô phỏng)</small>
+                  </span>
+                </label>
+              )}
             </div>
           </section>
         </div>
@@ -530,10 +543,7 @@ export function CheckoutPage() {
             size="lg"
             type="submit"
             disabled={
-              submitting ||
-              !pricing ||
-              (!direct && busy) ||
-              (payment === 'SEPAY_SANDBOX' && !pricing.sepayAvailable)
+              submitting || !pricing || (!direct && busy) || !paymentAvailable
             }
           >
             {submitting ? 'Đang tạo đơn hàng...' : 'Đặt hàng ngay'}

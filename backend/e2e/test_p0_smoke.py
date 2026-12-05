@@ -101,6 +101,8 @@ def test_customer_cod_and_admin_cancel(live_server):
         customer.get_by_label("Họ và tên").fill("Sample Receiver")
         customer.get_by_label("Số điện thoại").fill("0900000000")
         customer.get_by_label("Địa chỉ nhận hàng").fill("1 Example Street")
+        customer.get_by_label("Tỉnh / Thành phố").select_option("Thành phố Đà Nẵng")
+        customer.get_by_label("Phường / Xã").select_option("Phường Hải Châu")
         checkout_keys = []
 
         def lose_first_checkout_response(route):
@@ -134,7 +136,11 @@ def test_customer_cod_and_admin_cancel(live_server):
             dialog = customer.get_by_role("dialog")
             dialog.get_by_label("Người nhận").fill(receiver)
             dialog.get_by_label("Số điện thoại").fill("0900000000")
-            dialog.get_by_label("Địa chỉ", exact=True).fill("2 Sample Street")
+            dialog.get_by_label("Số nhà, tên đường hoặc thôn / ấp").fill(
+                "2 Sample Street"
+            )
+            dialog.get_by_label("Tỉnh / Thành phố").select_option("Thành phố Đà Nẵng")
+            dialog.get_by_label("Phường / Xã").select_option("Phường Hải Châu")
             dialog.get_by_role("button", name="Lưu địa chỉ").press("Enter")
             expect(customer.get_by_text(receiver, exact=True)).to_be_visible()
 
@@ -143,7 +149,7 @@ def test_customer_cod_and_admin_cancel(live_server):
         expect(second.get_by_text("Mặc định", exact=True)).to_be_visible()
         second.get_by_role("button", name="Sửa").click()
         dialog = customer.get_by_role("dialog")
-        dialog.get_by_label("Địa chỉ", exact=True).fill("3 Updated Street")
+        dialog.get_by_label("Số nhà, tên đường hoặc thôn / ấp").fill("3 Updated Street")
         dialog.get_by_role("button", name="Lưu địa chỉ").press("Enter")
         expect(second.get_by_text("3 Updated Street")).to_be_visible()
         customer.once("dialog", lambda prompt: prompt.accept())
@@ -247,3 +253,4 @@ def test_customer_cod_and_admin_cancel(live_server):
     assert InventoryMovement.objects.get(kind="adjust").after_qty == 3
     assert order.items.get().product_name_snapshot == "E2E Product"
     assert order.address_snapshot["street"] == "1 Example Street"
+    assert order.address_snapshot["area"]["ward"] == "Phường Hải Châu"

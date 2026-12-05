@@ -1,32 +1,45 @@
 from typing import Any
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from .models import Address, User
 from .serializers import (
     AddressSerializer,
     LoginSerializer,
     RegisterSerializer,
+    RevocableTokenRefreshSerializer,
     UserPublicSerializer,
 )
+from .throttles import AuthThrottle, RefreshThrottle, RegisterThrottle
 
 
 class RegisterView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [RegisterThrottle]
 
     def post(self, request: Request) -> Response:
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        try:
+            with transaction.atomic():
+                user = serializer.save()
+        except IntegrityError as error:
+            if User.objects.filter(
+                email__iexact=serializer.validated_data["email"]
+            ).exists():
+                raise ValidationError({"email": "Email đã được sử dụng."}) from error
+            raise
         refresh = RefreshToken.for_user(user)
         return Response(
             {
@@ -41,6 +54,7 @@ class RegisterView(APIView):
 class LoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [AuthThrottle]
 
     def post(self, request: Request) -> Response:
         serializer = LoginSerializer(data=request.data)
@@ -53,6 +67,11 @@ class LoginView(APIView):
                 "refresh": data["refresh"],
             }
         )
+
+
+class ThrottledRefreshView(TokenRefreshView):
+    serializer_class = RevocableTokenRefreshSerializer
+    throttle_classes = [RefreshThrottle]
 
 
 class LogoutView(APIView):

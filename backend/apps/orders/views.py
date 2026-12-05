@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import TypedDict
 from uuid import UUID
 
+from django.conf import settings
 from django.core import signing
 from django.db import transaction
 from django.db.models import Prefetch, QuerySet
@@ -187,6 +188,7 @@ class CheckoutQuoteView(APIView):
                     quote, salt="checkout-direct" if direct else "checkout-preview"
                 ),
                 "sepay_available": sepay_enabled(),
+                "payment_demo_available": settings.PAYMENT_SANDBOX_ENABLED,
             }
         )
 
@@ -262,6 +264,13 @@ class CheckoutView(APIView):
                         headers={"Idempotency-Replayed": "true"},
                     )
 
+            if (
+                payment_method != Order.PaymentMethod.COD
+                and not settings.PAYMENT_SANDBOX_ENABLED
+            ):
+                raise ValidationError(
+                    "Phương thức thanh toán này chỉ dùng để thử nghiệm."
+                )
             if (
                 payment_method == Order.PaymentMethod.SEPAY_SANDBOX
                 and not sepay_enabled()
@@ -468,6 +477,7 @@ class OrderListView(APIView):
         assert isinstance(user, User)
         orders = (
             Order.objects.filter(user=user)
+            .select_related("sepay")
             .prefetch_related(prefetch_order_items(), "status_history")
             .order_by("-created_at", "-pk")
         )
@@ -608,9 +618,11 @@ class AdminOrderListView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request: Request) -> Response:
-        orders = Order.objects.prefetch_related(
-            prefetch_order_items(), "status_history"
-        ).order_by("-created_at")
+        orders = (
+            Order.objects.select_related("sepay")
+            .prefetch_related(prefetch_order_items(), "status_history")
+            .order_by("-created_at")
+        )
         status_filter = request.query_params.get("status")
         if status_filter:
             orders = orders.filter(status=status_filter.upper())

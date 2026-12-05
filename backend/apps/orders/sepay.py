@@ -18,7 +18,8 @@ from .models import Order, SePayPayment, SePayReceipt
 
 def sepay_enabled() -> bool:
     return bool(
-        settings.SEPAY_TEST_WEBHOOK_SECRET
+        settings.PAYMENT_SANDBOX_ENABLED
+        and settings.SEPAY_TEST_WEBHOOK_SECRET
         and re.fullmatch(r"[0-9]{1,32}", settings.SEPAY_TEST_ACCOUNT_NUMBER)
     )
 

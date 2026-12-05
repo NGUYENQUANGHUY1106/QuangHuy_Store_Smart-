@@ -4,10 +4,18 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Address, User
 from .presentation import avatar_url, profile_full_name, public_name
+
+
+class RevocableTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs: dict[str, Any]) -> dict[str, str]:
+        JWTAuthentication().get_user(self.token_class(attrs["refresh"]))
+        return super().validate(attrs)
 
 
 def validate_profile_name(value: str) -> str:
@@ -68,8 +76,10 @@ class UserPublicSerializer(serializers.ModelSerializer[User]):
 
 
 class RegisterSerializer(serializers.Serializer[User]):
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    email = serializers.EmailField(max_length=150)
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, max_length=1024
+    )
     display_name = serializers.CharField(
         max_length=150, required=False, allow_blank=True
     )
@@ -106,8 +116,10 @@ class RegisterSerializer(serializers.Serializer[User]):
 
 
 class LoginSerializer(serializers.Serializer[dict[str, Any]]):
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(
+        write_only=True, trim_whitespace=False, max_length=1024
+    )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         email = attrs["email"].strip().lower()
@@ -131,6 +143,21 @@ class LoginSerializer(serializers.Serializer[dict[str, Any]]):
 
 
 class AddressSerializer(serializers.ModelSerializer[Address]):
+    def validate_area(self, value: Any) -> dict[str, str]:
+        if (
+            not isinstance(value, dict)
+            or len(value) > 10
+            or any(
+                not isinstance(key, str)
+                or len(key) > 40
+                or not isinstance(label, str)
+                or len(label) > 100
+                for key, label in value.items()
+            )
+        ):
+            raise serializers.ValidationError("Khu vực giao hàng không hợp lệ.")
+        return value
+
     class Meta:
         model = Address
         fields = [
