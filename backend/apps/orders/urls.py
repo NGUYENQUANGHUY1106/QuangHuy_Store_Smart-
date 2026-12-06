@@ -14,6 +14,7 @@ from .views import (
 
 urlpatterns = [
     path("payments/webhooks/sepay-test", SePayWebhookView.as_view()),
+    path("payments/webhooks/sepay-live", SePayWebhookView.as_view(live=True)),
     path("checkout/quote", CheckoutQuoteView.as_view()),
     path("checkout/orders", CheckoutView.as_view()),
     path("orders", OrderListView.as_view()),

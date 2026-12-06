@@ -15,6 +15,9 @@ export function OrderSuccessPage() {
     sepay?: {
       code: string
       accountNumber: string
+      live: boolean
+      accountHolder?: string
+      qrUrl?: string
       paid: boolean
       cancelled: boolean
     }
@@ -34,12 +37,23 @@ export function OrderSuccessPage() {
           throw new Error('Đơn hàng không hợp lệ.')
         }
         const sepay =
-          order.payment_method === 'SEPAY_SANDBOX' &&
+          (order.payment_method === 'SEPAY_SANDBOX' ||
+            order.payment_method === 'SEPAY_LIVE') &&
           typeof order.sepay?.code === 'string' &&
           typeof order.sepay?.account_number === 'string'
             ? {
                 code: order.sepay.code,
                 accountNumber: order.sepay.account_number,
+                live: order.payment_method === 'SEPAY_LIVE',
+                accountHolder:
+                  typeof order.sepay.account_holder === 'string'
+                    ? order.sepay.account_holder
+                    : undefined,
+                qrUrl:
+                  typeof order.sepay.qr_url === 'string' &&
+                  order.sepay.qr_url.startsWith('https://vietqr.app/img?')
+                    ? order.sepay.qr_url
+                    : undefined,
                 paid: order.payment_status === 'PAID',
                 cancelled: order.status === 'CANCELLED',
               }
@@ -93,15 +107,38 @@ export function OrderSuccessPage() {
         </p>
         {!sepay.paid && !sepay.cancelled && (
           <>
+            {sepay.live ? (
+              <>
+                <p>
+                  Quét mã VietQR hoặc chuyển khoản đúng số tiền và nội dung bên
+                  dưới.
+                </p>
+                {sepay.qrUrl && (
+                  <img
+                    src={sepay.qrUrl}
+                    alt="Mã VietQR thanh toán đơn hàng"
+                    width={250}
+                    style={{ maxWidth: '100%' }}
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <p>
+                  MBBank · <strong>{sepay.accountHolder}</strong>
+                </p>
+              </>
+            ) : (
+              <p>
+                SePay Test mode · Dùng mục Mô phỏng giao dịch, không chuyển tiền
+                thật.
+              </p>
+            )}
             <p>
-              SePay Test mode · Dùng mục Mô phỏng giao dịch, không chuyển tiền
-              thật.
+              {sepay.live ? 'Số tài khoản' : 'Tài khoản thử nghiệm'}{' '}
+              <strong>{sepay.accountNumber}</strong>
             </p>
             <p>
-              Tài khoản thử nghiệm <strong>{sepay.accountNumber}</strong>
-            </p>
-            <p>
-              Mã thanh toán <strong>{sepay.code}</strong>
+              {sepay.live ? 'Nội dung chuyển khoản' : 'Mã thanh toán'}{' '}
+              <strong>{sepay.code}</strong>
             </p>
             <p role="status">
               {pollError

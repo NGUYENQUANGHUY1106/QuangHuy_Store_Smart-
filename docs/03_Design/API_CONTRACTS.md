@@ -145,6 +145,8 @@ Job `{id,variant_id,status,created_at,expires_at,error_code?,model_version?,inpu
 | Module / FR | Contract thiết kế có điều kiện |
 |---|---|
 | Payment / FR-PAY-001 | POST /payments/sandbox/create U `{order_id}` + Idempotency-Key → 201/200 `{attempt_id,provider,status,redirect_url,expires_at}`; GET /payments/attempts/{id} owner → safe status; POST /payments/webhooks/{provider} provider-auth → ack theo provider sau durable receipt; raw request/signature xử lý đúng SDK/docs khi provider được chọn. Duplicate event không xử lý hai lần |
+
+QHS-032.1 sử dụng các endpoint checkout và đọc đơn hiện có cho VietQR MBBank. Xem [contract và hướng dẫn vận hành SePay Live](../06_Deployment/SePay_Live.md).
 | Promotions mở rộng / FR-VOU-001 | POST /vouchers/validate U `{code,cart_revision}` → `{eligible,reason_code}` không giữ quota; áp chính thức tại checkout transaction. Admin GET/POST /admin/vouchers; GET/PATCH /admin/vouchers/{id} với code/type/value/cap/min/dates/limits/is_active/version theo schema; limit usage read-only |
 | Reviews / FR-REV-001 | GET /products/{slug}/reviews G page visible; POST /reviews U `{order_item_id,rating,body}` →201 Review; PATCH /reviews/{id} owner `{rating?,body?}` nếu policy cho →200; admin POST /admin/reviews/{id}/moderation `{status,reason,expected_version}` →200. Duplicate item409, ineligible403, XSS validation/sanitization |
 | OAuth / FR-OAUTH-001 | identity routes §2; linking contract chỉ hoàn thiện provider-specific sau quyết định; không bật placeholder |

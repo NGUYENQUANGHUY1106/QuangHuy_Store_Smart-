@@ -44,6 +44,9 @@ class Order(models.Model):
         BANK_TRANSFER = "BANK_TRANSFER", "Bank transfer"
         VNPAY_SANDBOX = "VNPAY_SANDBOX", "VNPay sandbox"
         SEPAY_SANDBOX = "SEPAY_SANDBOX", "SePay Test mode"
+        SEPAY_LIVE = "SEPAY_LIVE", "SePay VietQR"
+
+    SEPAY_METHODS = frozenset((PaymentMethod.SEPAY_SANDBOX, PaymentMethod.SEPAY_LIVE))
 
     class PaymentStatus(models.TextChoices):
         UNPAID = "UNPAID", "Unpaid"
@@ -104,14 +107,26 @@ class SePayPayment(models.Model):
     order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="sepay")
     code = models.CharField(max_length=11, unique=True)
     account_number = models.CharField(max_length=32)
+    account_holder = models.CharField(max_length=100, blank=True, default="")
 
 
-class SePayReceipt(models.Model):
+class BaseSePayReceipt(models.Model):
     transaction_id = models.PositiveBigIntegerField(primary_key=True)
     payment = models.ForeignKey(SePayPayment, on_delete=models.PROTECT)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     outcome = models.CharField(max_length=24)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+
+
+class SePayReceipt(BaseSePayReceipt):
+    pass
+
+
+class SePayLiveReceipt(BaseSePayReceipt):
+    pass
 
 
 class OrderItem(models.Model):

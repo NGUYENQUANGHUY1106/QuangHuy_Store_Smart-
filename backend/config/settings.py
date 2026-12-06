@@ -11,6 +11,12 @@ load_dotenv(BASE_DIR / ".env", override=False)
 
 SEPAY_TEST_ACCOUNT_NUMBER = os.getenv("SEPAY_TEST_ACCOUNT_NUMBER", "").strip()
 SEPAY_TEST_WEBHOOK_SECRET = os.getenv("SEPAY_TEST_WEBHOOK_SECRET", "").strip()
+SEPAY_LIVE_CHECKOUT_ENABLED = (
+    os.getenv("SEPAY_LIVE_CHECKOUT_ENABLED", "false").lower() == "true"
+)
+SEPAY_LIVE_ACCOUNT_NUMBER = os.getenv("SEPAY_LIVE_ACCOUNT_NUMBER", "").strip()
+SEPAY_LIVE_ACCOUNT_HOLDER = os.getenv("SEPAY_LIVE_ACCOUNT_HOLDER", "").strip()
+SEPAY_LIVE_WEBHOOK_SECRET = os.getenv("SEPAY_LIVE_WEBHOOK_SECRET", "").strip()
 
 
 def required(name: str) -> str:

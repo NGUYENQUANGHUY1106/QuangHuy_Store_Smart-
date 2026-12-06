@@ -46,42 +46,58 @@ describe('Checkout UI', () => {
     ).toBeInTheDocument()
   })
 
-  it('waits for server confirmation before showing SePay as paid', async () => {
-    vi.useFakeTimers()
-    try {
-      const order = {
-        number: 'QHS-261205-000001',
-        total: '600000',
-        status: 'PENDING',
-        payment_method: 'SEPAY_SANDBOX',
-        sepay: { code: 'QHS12345678', account_number: '0000000001' },
+  it.each(['SEPAY_SANDBOX', 'SEPAY_LIVE'])(
+    'waits for server confirmation before showing %s as paid',
+    async (paymentMethod) => {
+      vi.useFakeTimers()
+      try {
+        const order = {
+          number: 'QHS-261205-000001',
+          total: '600000',
+          status: 'PENDING',
+          payment_method: paymentMethod,
+          sepay: {
+            code: 'QHS12345678',
+            account_number: '0000000001',
+            ...(paymentMethod === 'SEPAY_LIVE' && {
+              account_holder: 'Test beneficiary',
+              qr_url: 'https://vietqr.app/img?acc=0000000001',
+            }),
+          },
+        }
+        const detail = vi
+          .spyOn(mockApi, 'getOrderDetail')
+          .mockResolvedValueOnce({ ...order, payment_status: 'UNPAID' })
+          .mockResolvedValueOnce({ ...order, payment_status: 'PAID' })
+        await act(async () => {
+          render(
+            <MemoryRouter initialEntries={['/order-success?order=order-id']}>
+              <OrderSuccessPage />
+            </MemoryRouter>,
+          )
+        })
+        expect(
+          screen.getByRole('heading', { name: 'Chờ thanh toán SePay' }),
+        ).toBeVisible()
+        expect(screen.getByText(order.sepay.code)).toBeVisible()
+        if (paymentMethod === 'SEPAY_LIVE') {
+          expect(
+            screen.getByRole('img', { name: 'Mã VietQR thanh toán đơn hàng' }),
+          ).toBeVisible()
+          expect(screen.getByText('Test beneficiary')).toBeVisible()
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3000)
+        })
+        expect(
+          screen.getByRole('heading', { name: 'Đã thanh toán' }),
+        ).toBeVisible()
+        expect(detail).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
       }
-      const detail = vi
-        .spyOn(mockApi, 'getOrderDetail')
-        .mockResolvedValueOnce({ ...order, payment_status: 'UNPAID' })
-        .mockResolvedValueOnce({ ...order, payment_status: 'PAID' })
-      await act(async () => {
-        render(
-          <MemoryRouter initialEntries={['/order-success?order=order-id']}>
-            <OrderSuccessPage />
-          </MemoryRouter>,
-        )
-      })
-      expect(
-        screen.getByRole('heading', { name: 'Chờ thanh toán SePay' }),
-      ).toBeVisible()
-      expect(screen.getByText(order.sepay.code)).toBeVisible()
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3000)
-      })
-      expect(
-        screen.getByRole('heading', { name: 'Đã thanh toán' }),
-      ).toBeVisible()
-      expect(detail).toHaveBeenCalledTimes(2)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
+    },
+  )
 
   it('successfully creates order via API and navigates to success page', async () => {
     mockAuthenticatedCustomer({

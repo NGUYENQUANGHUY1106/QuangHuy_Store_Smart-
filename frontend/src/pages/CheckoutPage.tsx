@@ -72,6 +72,7 @@ export function CheckoutPage() {
     total: number
     token: string
     sepayAvailable: boolean
+    sepayLiveAvailable: boolean
     paymentDemoAvailable: boolean
   }>()
   const [quoteError, setQuoteError] = useState('')
@@ -108,6 +109,10 @@ export function CheckoutPage() {
             response.sepay_available === true &&
             Number.isInteger(amounts[3]) &&
             amounts[3] > 0,
+          sepayLiveAvailable:
+            response.sepay_live_available === true &&
+            Number.isInteger(amounts[3]) &&
+            amounts[3] > 0,
           paymentDemoAvailable: response.payment_demo_available === true,
         })
       })
@@ -134,7 +139,7 @@ export function CheckoutPage() {
   ])
 
   const [payment, setPayment] = useState<
-    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX' | 'SEPAY_SANDBOX'
+    'COD' | 'BANK_TRANSFER' | 'VNPAY_SANDBOX' | 'SEPAY_SANDBOX' | 'SEPAY_LIVE'
   >('COD')
   const [selectedAddressId, setSelectedAddressId] = useState<string>('')
   const [nameInput, setName] = useState<string | null>(null)
@@ -162,7 +167,9 @@ export function CheckoutPage() {
     payment === 'COD' ||
     (payment === 'SEPAY_SANDBOX'
       ? pricing?.sepayAvailable
-      : pricing?.paymentDemoAvailable)
+      : payment === 'SEPAY_LIVE'
+        ? pricing?.sepayLiveAvailable
+        : pricing?.paymentDemoAvailable)
 
   const handleSelectAddress = (addrId: string) => {
     setSelectedAddressId(addrId)
@@ -431,6 +438,20 @@ export function CheckoutPage() {
                     <small>
                       Xác nhận mô phỏng, không thực hiện chuyển khoản
                     </small>
+                  </span>
+                </label>
+              )}
+              {pricing?.sepayLiveAvailable && (
+                <label>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={payment === 'SEPAY_LIVE'}
+                    onChange={() => setPayment('SEPAY_LIVE')}
+                  />
+                  <span>
+                    <strong>Chuyển khoản VietQR qua SePay</strong>
+                    <small>Quét mã bằng ứng dụng ngân hàng</small>
                   </span>
                 </label>
               )}
