@@ -57,7 +57,12 @@ def create_sepay_payment(order: Order) -> None:
 
 class SePayNotification(serializers.Serializer[dict[str, Any]]):
     id = serializers.IntegerField(min_value=0, max_value=(1 << 63) - 1)
-    code = serializers.CharField(max_length=100, allow_null=True, allow_blank=True)
+    code = serializers.CharField(
+        max_length=100, allow_null=True, allow_blank=True, required=False
+    )
+    content = serializers.CharField(
+        max_length=4000, allow_blank=True, allow_null=True, required=False
+    )
     accountNumber = serializers.RegexField(r"\A[0-9]{1,32}\Z")
     transferType = serializers.ChoiceField(("in", "out"))
     transferAmount = serializers.DecimalField(
@@ -110,9 +115,16 @@ class SePayWebhookView(APIView):
         if event["id"] == 0:
             # SePay's dashboard sends a sample with ID 0 to test connectivity.
             return Response({"success": True})
-        if event["transferType"] == "in" and re.fullmatch(
-            r"QHS[0-9]{8}", event["code"] or ""
-        ):
+        code = event.get("code") or ""
+        if self.live and not code:
+            # A signed Live event may contain the order code only in the bank memo.
+            matches = re.findall(
+                r"(?<![A-Z0-9])QHS[0-9]{8}(?![A-Z0-9])",
+                (event.get("content") or "").upper(),
+            )
+            if len(matches) == 1:
+                code = matches[0]
+        if event["transferType"] == "in" and re.fullmatch(r"QHS[0-9]{8}", code):
             method = (
                 Order.PaymentMethod.SEPAY_LIVE
                 if self.live
@@ -120,7 +132,7 @@ class SePayWebhookView(APIView):
             )
             with transaction.atomic():
                 payment = SePayPayment.objects.filter(
-                    code=event["code"],
+                    code=code,
                     account_number=event["accountNumber"],
                     order__payment_method=method,
                 ).first()

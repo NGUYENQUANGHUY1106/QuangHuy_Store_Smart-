@@ -239,7 +239,8 @@ def test_sepay_checkout_and_signed_settlement(
     ) -> _MonkeyPatchedWSGIResponse:
         payload = {
             "id": 101,
-            "code": order["sepay"]["code"],
+            "code": None if live else order["sepay"]["code"],
+            "content": f"160588004497-{order['sepay']['code']}-CHUYEN TIEN",
             "accountNumber": order["sepay"]["account_number"],
             "transferAmount": int(Decimal(order["total"])),
             "transferType": "in",
@@ -280,6 +281,13 @@ def test_sepay_checkout_and_signed_settlement(
     assert deliver(accountNumber="0000000002").json() == {"success": True}
     assert deliver(transferType="out").json() == {"success": True}
     assert deliver(code="OTHER123").json() == {"success": True}
+    if live:
+        assert (
+            deliver(content=f"{order['sepay']['code']} QHS87654321").status_code == 200
+        )
+        assert deliver(content=f"PRE{order['sepay']['code']}").status_code == 200
+        assert deliver(content=f"{order['sepay']['code']}9").status_code == 200
+        assert not receipts.objects.exists()
     assert deliver(id=100, transferAmount=1).json() == {"success": True}
     assert receipts.objects.get(pk=100).outcome == "amount_mismatch"
     assert client.get(order_url, **headers).json()["payment_status"] == "UNPAID"
