@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/Button'
-import { mockApi, productImageUrl } from '../services/mockApi'
+import { AdminProductImage } from '../components/AdminProductImage'
+import { mockApi } from '../services/mockApi'
 import { AdminColorFields } from './AdminColorFields'
 import { packColorGroups } from './adminColorForm'
 
@@ -245,20 +246,15 @@ export function AdminProductAssets({
             Ảnh chi tiết {selectedColor ? `· ${selectedColor}` : '· Dùng chung'}
           </h2>
         </div>
-        {product.status !== 'published' && (
-          <p>Ảnh lưu trong database sẽ hiển thị sau khi công khai sản phẩm.</p>
-        )}
         {images.length ? (
           <ul className="admin-asset-list">
             {images.map((asset, index) => (
               <li key={asset.id}>
-                {product.status === 'published' && (
-                  <img
-                    src={productImageUrl(asset.url)}
-                    alt={asset.alt_text || ''}
-                    loading="lazy"
-                  />
-                )}
+                <AdminProductImage
+                  path={asset.url}
+                  status={product.status}
+                  alt={asset.alt_text}
+                />
                 <span>
                   {index === 0 ? 'Ảnh chính' : `Ảnh phụ ${index}`} ·{' '}
                   {asset.alt_text || 'Chưa có mô tả'}

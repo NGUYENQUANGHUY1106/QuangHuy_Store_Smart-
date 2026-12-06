@@ -69,7 +69,7 @@ async function refreshAccess(previousAuthorization) {
   }
 }
 
-async function fetchJson(path, init) {
+async function fetchResponse(path, init) {
   let response = await fetch(`${API_ORIGIN}${path}`, {
     credentials: 'include',
     ...init,
@@ -115,6 +115,11 @@ async function fetchJson(path, init) {
           : `API request failed: ${response.status}`),
     )
   }
+  return response
+}
+
+async function fetchJson(path, init) {
+  const response = await fetchResponse(path, init)
   if (response.status === 204) return null
   return response.json()
 }
@@ -127,6 +132,14 @@ export function productImageUrl(thumbnail) {
   return typeof thumbnail === 'string' && thumbnail
     ? mediaUrl(thumbnail)
     : '/images/product-placeholder.svg'
+}
+
+export async function fetchAdminProductImage(id, signal) {
+  const response = await fetchResponse(`/admin/media/${id}`, {
+    headers: authHeaders(),
+    signal,
+  })
+  return response.blob()
 }
 
 function mapCatalogProduct(summary, detail) {

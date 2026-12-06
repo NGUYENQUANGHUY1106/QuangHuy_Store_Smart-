@@ -10,6 +10,7 @@ import { formatOrderAddress } from '../utils/addressArea'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { Modal } from '../components/Modal'
+import { AdminProductImage } from '../components/AdminProductImage'
 
 type AdminVariant = {
   id: string
@@ -658,10 +659,9 @@ export function AdminProductsPage() {
                 <tr key={product.id}>
                   <td>
                     <div className="admin-product-cell">
-                      <img
-                        src={productImageUrl(product.thumbnail)}
-                        alt=""
-                        loading="lazy"
+                      <AdminProductImage
+                        path={product.thumbnail}
+                        status={product.status}
                       />
                       <strong>{product.name}</strong>
                     </div>

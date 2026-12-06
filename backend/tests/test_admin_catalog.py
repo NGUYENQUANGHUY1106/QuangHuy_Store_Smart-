@@ -7,6 +7,7 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, override_settings
 from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
+from django.urls import reverse
 from PIL import Image
 
 from apps.catalog.models import (
@@ -15,11 +16,48 @@ from apps.catalog.models import (
     InventoryBalance,
     InventoryMovement,
     Product,
+    ProductImage,
     ProductVariant,
 )
 from apps.identity.models import User
 from apps.orders.models import Order, OrderItem
 from tests.auth_headers import auth_headers
+
+
+@pytest.mark.django_db
+def test_admin_previews_draft_image_without_making_it_public(client: Client) -> None:
+    admin = User.objects.create_user(username="image-admin", role=User.Role.ADMIN)
+    customer = User.objects.create_user(username="image-customer")
+    product = Product.objects.create(
+        name="Draft boot",
+        slug="draft-boot",
+        status=Product.Status.DRAFT,
+        category=Category.objects.create(name="Boots", slug="boots"),
+        brand=Brand.objects.create(name="Brand", slug="brand"),
+    )
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(buffer, "WEBP")
+    image = ProductImage(product=product, webp_data=buffer.getvalue())
+    image.storage_key = reverse("catalog-db-image", args=[image.pk])
+    image.save()
+
+    preview_url = f"/admin/media/{image.pk}"
+    headers = auth_headers(admin)
+    assert client.get(preview_url).status_code == 401
+    assert client.get(preview_url, **auth_headers(customer)).status_code == 403
+    assert client.get(image.storage_key).status_code == 404
+    assert client.get("/products/draft-boot").status_code == 404
+    row = client.get("/admin/products", **headers).json()["results"][0]
+    assert row["thumbnail"] == image.storage_key
+    preview = client.get(preview_url, **headers)
+    assert preview.status_code == 200
+    assert preview.content == buffer.getvalue()
+    assert preview["Content-Type"] == "image/webp"
+    assert preview["Cache-Control"] == "private, no-store"
+
+    product.status = Product.Status.PUBLISHED
+    product.save(update_fields=["status"])
+    assert client.get(image.storage_key).status_code == 200
 
 
 @pytest.mark.django_db

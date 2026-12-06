@@ -12,8 +12,10 @@ def prefetch_thumbnails(path: str = "") -> Prefetch[str, QuerySet[ProductImage],
     )
 
 
-def product_thumbnail(product: Product, color: str | None = None) -> str | None:
-    if product.status != Product.Status.PUBLISHED:
+def product_thumbnail(
+    product: Product, color: str | None = None, *, allow_unpublished: bool = False
+) -> str | None:
+    if not allow_unpublished and product.status != Product.Status.PUBLISHED:
         return None
     images = [
         image

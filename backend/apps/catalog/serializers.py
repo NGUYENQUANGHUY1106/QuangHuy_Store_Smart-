@@ -230,7 +230,7 @@ class AdminProductSerializer(serializers.ModelSerializer[Product]):
         read_only_fields = ["id", "version", "variants", "created_at", "updated_at"]
 
     def get_thumbnail(self, obj: Product) -> str | None:
-        return product_thumbnail(obj)
+        return product_thumbnail(obj, allow_unpublished=True)
 
     def get_images(self, obj: Product) -> list[dict[str, object]]:
         return [
