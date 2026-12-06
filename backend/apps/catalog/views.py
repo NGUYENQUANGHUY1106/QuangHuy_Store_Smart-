@@ -11,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 from django.db.models import Max, Min, Prefetch, Q, QuerySet
 from django.db.models.deletion import ProtectedError
+from django.http import HttpResponse
 from django.urls import reverse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework import generics, serializers, status
@@ -521,6 +522,17 @@ class AdminMediaUploadView(APIView):
 class AdminMediaDetailView(APIView):
     permission_classes = [IsAdminRole]
     parser_classes = [MultiPartParser]
+
+    def get(self, request: Request, pk: uuid.UUID) -> HttpResponse:
+        image = get_object_or_404(
+            ProductImage.objects.only("webp_data"), pk=pk, webp_data__isnull=False
+        )
+        response = HttpResponse(
+            bytes(image.webp_data or b""), content_type="image/webp"
+        )
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
     def patch(self, request: Request, pk: uuid.UUID) -> Response:
         upload = request.FILES.get("file")

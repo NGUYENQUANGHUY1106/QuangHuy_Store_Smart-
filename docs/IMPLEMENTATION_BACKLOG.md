@@ -157,6 +157,15 @@ Windows local, PostgreSQL 18.6. `python -m pytest -q` 55/55, hồi quy `python -
 
 Windows local. `python -m pytest -q` 56/56 trên PostgreSQL 18.6, Ruff và mypy đạt với file backend liên quan. Chrome kiểm form gửi hai màu, tệp chính/phụ, size/tồn và thêm màu trên trang sửa với API fixture. Bố cục đánh giá đạt ở 1440 và 390 px, regression phản hồi/gỡ chạy trong Vitest. Ảnh kiểm thử không chứa tài khoản thật, lưu tại `%LOCALAPPDATA%/QuangHuySport/admin-2026-11-27/`. Thay đổi API có tính bổ sung, không phát sinh migration. Rollback mã nguồn giữ được ảnh, ledger và biến thể đã nhập.
 
+### QHS-010.2 — Xem ảnh bản nháp trong Admin
+
+06/12/2026 · **Review** · FR-ADM-001, FR-CAT-001, NFR-SEC-001. Phụ thuộc QHS-010, DEC-011 và DEC-014.
+
+- QHS-010.2-AC1. Danh sách và trang sửa Admin hiển thị ảnh WebP của bản nháp. `GET /admin/media/{id}` phục vụ ảnh đã lưu với quyền ADMIN và cache riêng tư. Ảnh dùng chung API xác thực, trạng thái và dữ liệu catalog hiện tại.
+- QHS-010.2-AC2. Khách và người chưa đăng nhập không xem được ảnh bản nháp. Catalog và gallery công khai tiếp tục lọc theo trạng thái Đang bán. Kiểm thử Django kiểm quyền, trạng thái, nội dung ảnh và cache. Vitest kiểm header xác thực và thu hồi URL xem trước.
+
+Windows local tại baseline `6b22d84`. `pytest -q` đạt 86/86 trên PostgreSQL, Ruff và mypy đạt. `npx vitest run` đạt 36/36, typecheck và Vite build đạt. Phạm vi catalog API, Admin Product và client API Web. Không có migration. Rollback bằng cách hoàn tác commit mã nguồn. Nghiệm thu ảnh bản nháp trên Render thực hiện sau khi phát hành phiên bản mới.
+
 ### QHS-022.1 — Báo cáo tổng quan Admin theo kỳ
 
 27/11/2026 · **Review** · FR-DASH-001, FR-ADM-001, NFR-UX-001 · QHS-022, DEC-011/012 · Baseline `14f84d5`.
