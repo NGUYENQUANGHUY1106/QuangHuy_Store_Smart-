@@ -28,7 +28,7 @@ from apps.catalog.models import (
     ProductVariant,
 )
 from apps.identity.models import User
-from apps.orders.models import Order, SePayReceipt
+from apps.orders.models import Order, SePayLiveReceipt, SePayReceipt
 from apps.reviews.models import Review
 from tests.auth_headers import auth_headers
 
@@ -145,17 +145,19 @@ def test_direct_checkout_reprices_one_variant_and_preserves_cart(
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("cancel_first", [False, True])
-def test_sepay_sandbox_checkout_and_signed_settlement(
+@pytest.mark.parametrize("live", [False, True], ids=["sandbox", "live"])
+def test_sepay_checkout_and_signed_settlement(
     client: Client,
     variants: tuple[ProductVariant, ProductVariant],
     settings: Settings,
     cancel_first: bool,
+    live: bool,
 ) -> None:
     buyer = User.objects.create_user(username="sepay-buyer")
     headers = auth_headers(buyer)
     direct, _ = variants
     data = {
-        "payment_method": "SEPAY_SANDBOX",
+        "payment_method": "SEPAY_LIVE" if live else "SEPAY_SANDBOX",
         "direct_item": {"variant_id": str(direct.pk), "qty": 1},
         "address_snapshot": {
             "receiver": "Buyer",
@@ -163,8 +165,17 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
             "street": "123 Test",
         },
     }
-    settings.SEPAY_TEST_WEBHOOK_SECRET = ""
-    settings.SEPAY_TEST_ACCOUNT_NUMBER = ""
+    settings.PAYMENT_SANDBOX_ENABLED = not live
+    settings.SEPAY_TEST_WEBHOOK_SECRET = "sandbox-regression-key" if live else ""
+    settings.SEPAY_TEST_ACCOUNT_NUMBER = "0000000001"
+    settings.SEPAY_LIVE_CHECKOUT_ENABLED = False
+    settings.SEPAY_LIVE_ACCOUNT_NUMBER = "0000000001"
+    settings.SEPAY_LIVE_ACCOUNT_HOLDER = "Test beneficiary"
+    settings.SEPAY_LIVE_WEBHOOK_SECRET = "live-regression-key" if live else ""
+    receipts = SePayLiveReceipt if live else SePayReceipt
+    webhook = (
+        "/payments/webhooks/sepay-live" if live else "/payments/webhooks/sepay-test"
+    )
 
     def checkout() -> _MonkeyPatchedWSGIResponse:
         return client.post(
@@ -176,8 +187,10 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
         )
 
     assert checkout().status_code == 400
-    settings.SEPAY_TEST_WEBHOOK_SECRET = "local-regression-test"
-    settings.SEPAY_TEST_ACCOUNT_NUMBER = "0000000001"
+    if live:
+        settings.SEPAY_LIVE_CHECKOUT_ENABLED = True
+    else:
+        settings.SEPAY_TEST_WEBHOOK_SECRET = "sandbox-regression-key"
     quote = client.post(
         "/checkout/quote",
         {"direct_item": data["direct_item"]},
@@ -185,12 +198,18 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
         **headers,
     )
     assert quote.status_code == 200
-    assert quote.json()["sepay_available"] is True
+    assert quote.json()["sepay_available"] is not live
+    assert quote.json()["sepay_live_available"] is live
     data["quote_token"] = quote.json()["quote_token"]
     response = checkout()
     assert response.status_code == 201
     order = response.json()
     assert order["payment_status"] == "UNPAID"
+    if live:
+        assert order["sepay"]["account_holder"] == "Test beneficiary"
+        assert order["sepay"]["account_number"] == "0000000001"
+        assert f"des={order['sepay']['code']}" in order["sepay"]["qr_url"]
+        assert f"amount={int(Decimal(order['total']))}" in order["sepay"]["qr_url"]
     replay = checkout()
     assert replay.status_code == 200
     assert order["sepay"] == replay.json()["sepay"]
@@ -215,6 +234,7 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
         sender: Client = client,
         old: bool = False,
         invalid_signature: bool = False,
+        other_mode: bool = False,
         **patch: object,
     ) -> _MonkeyPatchedWSGIResponse:
         payload = {
@@ -227,13 +247,18 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
         }
         body = json.dumps(payload).encode()
         timestamp = str(int(time.time()) - (600 if old else 0))
+        key = (
+            settings.SEPAY_LIVE_WEBHOOK_SECRET
+            if live and not other_mode
+            else settings.SEPAY_TEST_WEBHOOK_SECRET
+        )
         signature = hmac.new(
-            settings.SEPAY_TEST_WEBHOOK_SECRET.encode(),
+            key.encode(),
             timestamp.encode() + b"." + body,
             hashlib.sha256,
         ).hexdigest()
         return sender.post(
-            "/payments/webhooks/sepay-test",
+            webhook,
             body,
             content_type="application/json",
             HTTP_X_SEPAY_TIMESTAMP=timestamp,
@@ -244,11 +269,14 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
 
     assert deliver(old=True).status_code == 401
     assert deliver(invalid_signature=True).status_code == 401
+    if live:
+        assert deliver(other_mode=True).status_code == 401
+        settings.SEPAY_LIVE_CHECKOUT_ENABLED = False
     assert deliver(accountNumber="0000000002").json() == {"success": True}
     assert deliver(transferType="out").json() == {"success": True}
     assert deliver(code="OTHER123").json() == {"success": True}
     assert deliver(id=100, transferAmount=1).json() == {"success": True}
-    assert SePayReceipt.objects.get(pk=100).outcome == "amount_mismatch"
+    assert receipts.objects.get(pk=100).outcome == "amount_mismatch"
     assert client.get(order_url, **headers).json()["payment_status"] == "UNPAID"
 
     simultaneous = Barrier(2, timeout=10)
@@ -270,11 +298,11 @@ def test_sepay_sandbox_checkout_and_signed_settlement(
     updated = client.get(order_url, **headers).json()
     assert updated["payment_status"] == ("UNPAID" if cancel_first else "PAID")
     assert updated["version"] == order["version"] + 1
-    assert SePayReceipt.objects.get(pk=101).outcome == (
+    assert receipts.objects.get(pk=101).outcome == (
         "cancelled_order" if cancel_first else "paid"
     )
     assert client.post(order_url + "/cancel", **headers).status_code == 409
-    assert SePayReceipt.objects.count() == 2
+    assert receipts.objects.count() == 2
 
 
 @pytest.mark.django_db

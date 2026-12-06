@@ -401,8 +401,11 @@ export function OrderDetailPage() {
                 ? 'Chuyển khoản'
                 : order.paymentMethod === 'sepay_sandbox'
                   ? 'SePay Test mode'
-                  : 'VNPay Sandbox'}
-            {order.paymentMethod === 'sepay_sandbox' && (
+                  : order.paymentMethod === 'sepay_live'
+                    ? 'Chuyển khoản VietQR qua SePay'
+                    : 'VNPay Sandbox'}
+            {(order.paymentMethod === 'sepay_sandbox' ||
+              order.paymentMethod === 'sepay_live') && (
               <>
                 {' · '}
                 {apiOrder.payment_status === 'PAID'
@@ -442,7 +445,8 @@ export function OrderDetailPage() {
       <div className="order-actions">
         {order.status === 'pending' &&
           !(
-            order.paymentMethod === 'sepay_sandbox' &&
+            (order.paymentMethod === 'sepay_sandbox' ||
+              order.paymentMethod === 'sepay_live') &&
             apiOrder.payment_status === 'PAID'
           ) && (
             <Button

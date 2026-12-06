@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import urlencode
 
 from rest_framework import serializers
 
@@ -68,9 +69,25 @@ class OrderSerializer(serializers.ModelSerializer[Order]):
     status_history = OrderStatusEventSerializer(many=True, read_only=True)
 
     def get_sepay(self, obj: Order) -> dict[str, str] | None:
-        if obj.payment_method != Order.PaymentMethod.SEPAY_SANDBOX:
+        if obj.payment_method not in Order.SEPAY_METHODS:
             return None
-        return {"code": obj.sepay.code, "account_number": obj.sepay.account_number}
+        details = {"code": obj.sepay.code, "account_number": obj.sepay.account_number}
+        if obj.payment_method == Order.PaymentMethod.SEPAY_LIVE:
+            query = urlencode(
+                {
+                    "acc": obj.sepay.account_number,
+                    "bank": "970422",
+                    "amount": int(obj.total),
+                    "des": obj.sepay.code,
+                    "template": "compact",
+                }
+            )
+            details.update(
+                bank_name="MBBank",
+                account_holder=obj.sepay.account_holder,
+                qr_url=f"https://vietqr.app/img?{query}",
+            )
+        return details
 
     class Meta:
         model = Order

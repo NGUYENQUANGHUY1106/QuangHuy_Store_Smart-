@@ -10,7 +10,7 @@
 | Secrets và quyền | BLOCKED | Đổi khóa và mật khẩu đã xuất hiện trong ảnh/lịch sử, tạo Admin mới, giới hạn quyền DB và GitHub Environment. |
 | Schema và dữ liệu | Review | Tạo DB riêng, tắt Supabase Data API, kiểm TLS và quyền role, chạy migration rồi nạp catalog, ảnh và tồn kho được duyệt. Kiểm restore và cách quay về release trước. |
 | Backend và Web public | NOT RUN | Kiểm HTTPS, CORS, JWT, Admin/Customer, đơn COD, ảnh sản phẩm, tải trực tiếp route và báo sự cố. |
-| Thanh toán thật | BLOCKED | Chốt SePay Live, cấu hình và xác thực webhook Live, kiểm số tiền/tài khoản/mã đơn, đối soát và giao dịch lặp. |
+| Thanh toán thật | Review | SePay Live dành cho MBBank theo yêu cầu 06/12/2026. Cần cấu hình, áp migration và nghiệm thu giao dịch thật theo [hướng dẫn SePay Live](SePay_Live.md). |
 | Chat và trợ lý | Review | Xác nhận chính sách lưu lịch sử và thử cold start. Nếu dùng AI, duyệt provider, Redis, quota, nội dung gửi và fallback. |
 | Expo | Review | Bundle Android và iOS. Cần nghiệm thu trên thiết bị thật với API HTTPS, kiểm Expo Go và xác định kế hoạch phát hành/EAS nếu muốn. |
 | Chịu tải và giám sát | NOT RUN | Đo P95, lỗi/giây, cold start, phân bổ quota, và diễn tập alert/rollback ở staging. |

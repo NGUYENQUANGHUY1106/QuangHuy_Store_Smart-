@@ -13,7 +13,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Order, SePayPayment, SePayReceipt
+from .models import Order, SePayLiveReceipt, SePayPayment, SePayReceipt
 
 
 def sepay_enabled() -> bool:
@@ -24,14 +24,30 @@ def sepay_enabled() -> bool:
     )
 
 
+def sepay_live_checkout_enabled() -> bool:
+    return bool(
+        settings.SEPAY_LIVE_CHECKOUT_ENABLED
+        and settings.SEPAY_LIVE_WEBHOOK_SECRET
+        and re.fullmatch(r"[0-9]{1,32}", settings.SEPAY_LIVE_ACCOUNT_NUMBER)
+        and 0 < len(settings.SEPAY_LIVE_ACCOUNT_HOLDER) <= 100
+    )
+
+
 def create_sepay_payment(order: Order) -> None:
+    live = order.payment_method == Order.PaymentMethod.SEPAY_LIVE
+    account_number = (
+        settings.SEPAY_LIVE_ACCOUNT_NUMBER
+        if live
+        else settings.SEPAY_TEST_ACCOUNT_NUMBER
+    )
     for _ in range(10):
         code = f"QHS{secrets.randbelow(100_000_000):08d}"
         _, created = SePayPayment.objects.get_or_create(
             code=code,
             defaults={
                 "order": order,
-                "account_number": settings.SEPAY_TEST_ACCOUNT_NUMBER,
+                "account_number": account_number,
+                "account_holder": settings.SEPAY_LIVE_ACCOUNT_HOLDER if live else "",
             },
         )
         if created:
@@ -54,9 +70,17 @@ class SePayWebhookView(APIView):
     parser_classes = [JSONParser]
     permission_classes = []
     throttle_classes = []
+    live = False
 
     def post(self, request: Request) -> Response:
-        if not sepay_enabled():
+        if not self.live and not sepay_enabled():
+            return Response({"success": False}, status=404)
+        secret = (
+            settings.SEPAY_LIVE_WEBHOOK_SECRET
+            if self.live
+            else settings.SEPAY_TEST_WEBHOOK_SECRET
+        )
+        if not secret:
             return Response({"success": False}, status=404)
         timestamp = request.headers.get("X-SePay-Timestamp", "")
         if (
@@ -69,7 +93,7 @@ class SePayWebhookView(APIView):
         expected = (
             "sha256="
             + hmac.new(
-                settings.SEPAY_TEST_WEBHOOK_SECRET.encode(),
+                secret.encode(),
                 timestamp.encode() + b"." + request.body,
                 hashlib.sha256,
             ).hexdigest()
@@ -86,9 +110,18 @@ class SePayWebhookView(APIView):
         if event["transferType"] == "in" and re.fullmatch(
             r"QHS[0-9]{8}", event["code"] or ""
         ):
+            method = (
+                Order.PaymentMethod.SEPAY_LIVE
+                if self.live
+                else Order.PaymentMethod.SEPAY_SANDBOX
+            )
             with transaction.atomic():
-                payment = SePayPayment.objects.filter(code=event["code"]).first()
-                if payment and payment.account_number == event["accountNumber"]:
+                payment = SePayPayment.objects.filter(
+                    code=event["code"],
+                    account_number=event["accountNumber"],
+                    order__payment_method=method,
+                ).first()
+                if payment:
                     order = Order.objects.select_for_update().get(pk=payment.order_id)
                     amount = event["transferAmount"]
                     if order.currency != "VND" or amount != order.total:
@@ -99,7 +132,8 @@ class SePayWebhookView(APIView):
                         outcome = "already_paid"
                     else:
                         outcome = "paid"
-                    _, created = SePayReceipt.objects.get_or_create(
+                    receipts = SePayLiveReceipt if self.live else SePayReceipt
+                    _, created = receipts.objects.get_or_create(
                         transaction_id=event["id"],
                         defaults={
                             "payment": payment,
