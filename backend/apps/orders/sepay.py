@@ -56,7 +56,7 @@ def create_sepay_payment(order: Order) -> None:
 
 
 class SePayNotification(serializers.Serializer[dict[str, Any]]):
-    id = serializers.IntegerField(min_value=1, max_value=(1 << 63) - 1)
+    id = serializers.IntegerField(min_value=0, max_value=(1 << 63) - 1)
     code = serializers.CharField(max_length=100, allow_null=True, allow_blank=True)
     accountNumber = serializers.RegexField(r"\A[0-9]{1,32}\Z")
     transferType = serializers.ChoiceField(("in", "out"))
@@ -107,6 +107,9 @@ class SePayWebhookView(APIView):
         payload = SePayNotification(data=request.data)
         payload.is_valid(raise_exception=True)
         event = payload.validated_data
+        if event["id"] == 0:
+            # SePay's dashboard sends a sample with ID 0 to test connectivity.
+            return Response({"success": True})
         if event["transferType"] == "in" and re.fullmatch(
             r"QHS[0-9]{8}", event["code"] or ""
         ):

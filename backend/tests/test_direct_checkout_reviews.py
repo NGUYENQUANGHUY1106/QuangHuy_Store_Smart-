@@ -269,6 +269,11 @@ def test_sepay_checkout_and_signed_settlement(
 
     assert deliver(old=True).status_code == 401
     assert deliver(invalid_signature=True).status_code == 401
+    assert deliver(id=0, invalid_signature=True).status_code == 401
+    assert deliver(id=0).json() == {"success": True}
+    assert deliver(id=-1).status_code == 400
+    assert not receipts.objects.exists()
+    assert client.get(order_url, **headers).json()["payment_status"] == "UNPAID"
     if live:
         assert deliver(other_mode=True).status_code == 401
         settings.SEPAY_LIVE_CHECKOUT_ENABLED = False
